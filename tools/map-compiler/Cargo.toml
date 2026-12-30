@@ -10,9 +10,10 @@ publish.workspace = true
 anyhow = "1"
 byteorder = "1"
 clap = { version = "4", features = ["derive"] }
+fast-mvt = { version = "0.8.1", default-features = false, features = ["writer"] }
 geo = { version = "0.34", default-features = false }
 osmpbf = "0.3.8"
-pmtiles = { version = "0.28.1", default-features = false }
+pmtiles = { version = "0.28.1", default-features = false, features = ["write"] }
 rowan-features = { path = "../../core/features" }
 serde.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -23,3 +24,6 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 uuid = { version = "1", features = ["v4"] }
 zip = { version = "6", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 zstd = "0.13"
+
+[dev-dependencies]
+fast-mvt = { version = "0.8.1", default-features = false, features = ["reader"] }
