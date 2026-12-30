@@ -1,5 +1,4 @@
 use anyhow::{Context, Result, ensure};
-use pmtiles::{PmTilesReader, TileType};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -122,22 +121,11 @@ pub fn write(
 }
 
 fn validate(path: &Path, coastal: bool) -> Result<()> {
-    let archive = PmTilesReader::new_with_path(path)?;
-    let header = archive.get_header();
-    ensure!(
-        header.spec_version() == 3 && header.tile_type == TileType::Mvt,
-        "expected PMTiles v3 with MVT tiles"
-    );
-    let size = fs::metadata(path)?.len();
-    ensure!(
-        header.data_length() > 0
-            && header
-                .data_offset()
-                .checked_add(header.data_length())
-                .is_some_and(|end| end <= size),
-        "empty or truncated tile data"
-    );
-    let metadata: Value = serde_json::from_str(&archive.get_metadata()?)?;
+    let (_, metadata) = crate::validate::open_archive(path)?;
+    validate_metadata(&metadata, coastal)
+}
+
+pub(crate) fn validate_metadata(metadata: &Value, coastal: bool) -> Result<()> {
     let layers = metadata["vector_layers"]
         .as_array()
         .context("missing vector_layers")?;
@@ -147,7 +135,7 @@ fn validate(path: &Path, coastal: bool) -> Result<()> {
     for layer in layers {
         let id = layer["id"].as_str().context("missing layer name")?;
         ensure!(
-            !matches!(id, "pois" | "public_transport"),
+            !matches!(id, "pois" | "public_transport" | "places"),
             "unexpected point layer: {id}"
         );
         let fields = layer["fields"]

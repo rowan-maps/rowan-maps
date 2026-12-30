@@ -10,6 +10,16 @@ cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pb
 
 The subcommand selects the output format regardless of the filename. Use `basemap` and `places` for PMTiles, `features` for SQLite and `export` for JSON Lines. `features --region-id` defaults to the input filename without `.osm.pbf`.
 
+## Region validation
+
+```sh
+cargo run --locked --release -p map-compiler -- validate --features data/features.sqlite --basemap data/basemap.pmtiles --places data/places.pmtiles
+```
+
+`validate` opens the three files read-only, checks SQLite integrity and foreign keys, and decodes every tag set and addressed vector tile. It resolves basemap IDs using `osm_type` except for the external ocean mask. It checks the places archive bounds and verifies coverage, uniqueness, tile coordinates, category, display rank and labels against the catalog at each source zoom. A failed check exits with a nonzero status.
+
+The places archive must match the database's `region_id` and `build_id`. The basemap has no build ID: valid references alone cannot prove that it came from the exact same snapshot.
+
 ## Place tiles
 
 ```sh
