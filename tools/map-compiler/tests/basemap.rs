@@ -10,15 +10,31 @@ fn basemap(output: &Path) -> Command {
 }
 
 #[test]
-fn requires_an_explicit_coastline_choice() {
+fn rejects_conflicting_coastline_options() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("map.pmtiles");
-    for flags in [&[][..], &["--inland", "--ocean", "sea.shp"]] {
+    for flags in [
+        &["--offline", "--refresh-ocean"][..],
+        &["--inland", "--ocean", "sea.shp"],
+        &["--inland", "--refresh-ocean"],
+    ] {
         let result = basemap(&output).args(flags).output().unwrap();
         assert_eq!(result.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&result.stderr).contains("--ocean"));
+        assert!(String::from_utf8_lossy(&result.stderr).contains("cannot be used"));
     }
     assert!(!output.exists());
+}
+
+#[test]
+fn offline_cache_miss_preserves_output() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("map.pmtiles");
+    fs::write(&output, "previous").unwrap();
+    let result = basemap(&output).arg("--offline").output().unwrap();
+    assert_eq!(result.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&result.stderr).contains(".rowan-cache"));
+    assert_eq!(fs::read_to_string(output).unwrap(), "previous");
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
 #[test]

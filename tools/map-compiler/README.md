@@ -15,10 +15,15 @@ The subcommand selects the output format regardless of the filename. Use `basema
 Only `basemap` needs [Tilemaker](https://github.com/systemed/tilemaker/tree/aaa9f89e00999c5708fe0122734ef2588cddf93e). The linked revision is the tested reference build. Install it on `PATH` or pass `--tilemaker /path/to/tilemaker`. The compiler embeds a [pinned Shortbread profile](vendor/shortbread/README.md) and a [Rowan overlay](profiles/rowan.lua); no extra profile download is needed.
 
 ```sh
-cargo run --locked --release -p map-compiler -- basemap --input data/spb.osm.pbf --output data/basemap.pmtiles --ocean data/sea.shp
+cargo run --locked --release -p map-compiler -- basemap --input data/spb.osm.pbf --output data/basemap.pmtiles
 ```
 
-For coastal regions provide a regional ocean polygon shapefile in WGS84 (EPSG:4326), with matching `.shx` and `.dbf` files. Use the same prepared mask at all zoom levels. For a landlocked region replace `--ocean data/sea.shp` with `--inland`. Inland rivers and lakes still come from the PBF.
+The first build downloads [OSM Water Polygons](https://osmdata.openstreetmap.de/data/water-polygons.html) (© OpenStreetMap contributors, [ODbL](https://osmdata.openstreetmap.de/info/license.html)). Allow about 2.1 GiB for the ZIP and extracted geometry, plus space for the map. Only the geometry (about 1.2 GiB) stays in `.rowan-cache` beside the output. The compiler clips it to the PBF header bounds and omits the ocean layer when no water intersects the region. Rivers and lakes come from the PBF.
+
+- Use `--cache-dir <directory>` to share the same source across output directories.
+- Subsequent builds reuse the cache without network access. `--offline` also prevents downloads on a cache miss.
+- Use `--refresh-ocean` to download a new snapshot. The compiler validates the replacement before switching to it.
+- To bypass automatic preparation, use `--inland` for landlocked regions or `--ocean data/sea.shp` for a regional WGS84 polygon shapefile with matching `.shx` and `.dbf` files. These overrides also work for PBF files without declared bounds.
 
 The archive contains MVT geometry and labels at zooms 0–14. The `infrastructure` layer includes fences and power lines at z14. Separate `pois` and `public_transport` symbols are intentionally excluded. For OSM objects, resolve the native MVT ID together with `osm_type` (`node`, `way`, `relation`) to a Rowan feature ID. The external `ocean` mask has no OSM identity.
 

@@ -3,6 +3,7 @@ mod features;
 mod geometry;
 mod import;
 mod jsonl;
+mod ocean;
 mod sqlite;
 
 use anyhow::{Context, Result, ensure};
@@ -23,11 +24,13 @@ enum Command {
         #[command(flatten)]
         files: Files,
         /// Regional ocean polygons in WGS84 (.shp with .shx and .dbf).
-        #[arg(long, required_unless_present = "inland", conflicts_with = "inland")]
+        #[arg(long, conflicts_with = "inland")]
         ocean: Option<PathBuf>,
         /// Explicitly omit the marine layer for a landlocked region.
         #[arg(long)]
         inland: bool,
+        #[command(flatten)]
+        cache: ocean::Cache,
         /// Tilemaker executable (defaults to PATH lookup).
         #[arg(long, default_value = "tilemaker")]
         tilemaker: PathBuf,
@@ -79,9 +82,18 @@ fn main() -> Result<()> {
     let temp = dir.path().join(filename);
     match &command {
         Command::Basemap {
-            tilemaker, ocean, ..
+            tilemaker,
+            ocean,
+            inland,
+            cache,
+            ..
         } => {
-            basemap::write(input, &temp, tilemaker, ocean.as_deref(), output)?;
+            let mask = if *inland || ocean.is_some() {
+                ocean.clone()
+            } else {
+                cache.prepare(input, output, dir.path())?
+            };
+            basemap::write(input, &temp, tilemaker, mask.as_deref(), output)?;
         }
         Command::Features { region_id, .. } => {
             let region = region_id
