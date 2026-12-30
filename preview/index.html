@@ -29,7 +29,7 @@
   </select>
 </header>
 <main><section id="light"></section><section id="dark"></section></main>
-<footer><output>Загрузка…</output><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors · BBBike</a></footer>
+<footer><output>Загрузка…</output><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></footer>
 <script src="node_modules/maplibre-gl/dist/maplibre-gl.js"></script>
 <script src="node_modules/pmtiles/dist/pmtiles.js"></script>
 <script type="module">
@@ -50,14 +50,17 @@
     const protocol = new pmtiles.Protocol();
     maplibregl.addProtocol("pmtiles", protocol.tile);
     const maps = [];
+    const {bounds: [west, south, east, north]} = await (await load("manifest.json")).json();
     for (const container of ["light", "dark"]) {
       const style = await (await load(`styles/${container}.json`)).json();
       style.sprite = style.sprite.replace("asset://", location.origin + "/");
       style.glyphs = style.glyphs.replace("asset://", location.origin + "/");
-      style.sources.spb.url = style.sources.spb.url.replace("asset://", location.origin + "/");
+      for (const source of Object.values(style.sources)) {
+        source.url = source.url.replace("pmtiles://", `pmtiles://${location.origin}/`);
+      }
       const map = new maplibregl.Map({
         container, style, ...camera(), minZoom:11, maxZoom:18,
-        maxBounds:[[30.042,59.796],[30.63,60.071]], attributionControl:false
+        maxBounds:[[west,south],[east,north]], attributionControl:false
       });
       maps.push(map);
       map.addControl(new maplibregl.NavigationControl(), "bottom-right");
@@ -79,7 +82,7 @@
           for (const {id, layout} of layers) {
             const icon = layout["icon-image"];
             map.setLayoutProperty(id, "visibility", toggle.checked ? "visible" : "none");
-            map.setLayoutProperty(id, "icon-image", circles.checked ? icon : icon.replace(/-circle$/, ""));
+            map.setLayoutProperty(id, "icon-image", circles.checked ? icon : icon[1]);
           }
         }
         if (!toggle.checked || !circles.checked) updatePlaces();

@@ -14,16 +14,7 @@ android {
         versionName = "0.1.0"
     }
     buildFeatures { compose = true }
-    sourceSets["main"].assets.srcDirs("../../assets", "../../data/maps")
-    androidResources { noCompress += "pmtiles" }
-}
-
-tasks.named("preBuild") {
-    doFirst {
-        check(file("../../data/maps/spb.pmtiles").isFile) {
-            "Run python3 scripts/download_map.py from the repository root first."
-        }
-    }
+    sourceSets["main"].assets.srcDir("../../assets")
 }
 
 dependencies {

@@ -2,6 +2,7 @@ package app.rowanmaps
 
 import android.content.res.Configuration
 import android.os.Bundle
+import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -24,16 +25,21 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.doOnLayout
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
-import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
 
 class MainActivity : ComponentActivity() {
     private lateinit var mapView: MapView
-    private var loadingFailed by mutableStateOf(false)
+    private var message by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,21 +47,42 @@ class MainActivity : ComponentActivity() {
         MapLibre.getInstance(this)
         mapView = MapView(this)
         mapView.onCreate(null)
-        mapView.addOnDidFailLoadingMapListener { loadingFailed = true }
-        mapView.getMapAsync { configureMap(it) }
+        mapView.addOnDidFailLoadingMapListener { error ->
+            Log.e("RowanMaps", error)
+            message = "Не удалось открыть карту"
+        }
+        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val theme = if (night == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
+        lifecycleScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { loadRegion(theme) } }
+            val region = result.getOrElse {
+                Log.e("RowanMaps", "Cannot read region", it)
+                message = "Не удалось прочитать карту. Установите регион заново."
+                return@launch
+            }
+            if (region == null) {
+                message = "Карта не установлена. Установите регион и откройте приложение снова."
+            } else {
+                mapView.getMapAsync { map ->
+                    mapView.doOnLayout { configureMap(map, region) }
+                }
+            }
+        }
 
         setContent {
             val browser = LocalUriHandler.current
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-                if (loadingFailed) {
+                message?.let {
                     BasicText(
-                        "Не удалось открыть карту Петербурга",
-                        Modifier.align(Alignment.Center).background(Color.White).padding(16.dp),
+                        it,
+                        Modifier.align(Alignment.Center).padding(24.dp)
+                            .background(Color.White, RoundedCornerShape(12.dp)).padding(16.dp),
+                        style = TextStyle(color = Color.Black, fontSize = 16.sp),
                     )
                 }
                 BasicText(
-                    "© OpenStreetMap contributors · BBBike",
+                    "© OpenStreetMap contributors",
                     Modifier.align(Alignment.BottomStart)
                         .navigationBarsPadding().padding(8.dp)
                         .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
@@ -67,39 +94,45 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    private fun configureMap(map: MapLibreMap) {
+    private fun configureMap(map: MapLibreMap, region: Region) {
         map.uiSettings.apply {
             isLogoEnabled = false
             isAttributionEnabled = false
             isCompassEnabled = false
             isTiltGesturesEnabled = false
         }
-        map.setLatLngBoundsForCameraTarget(LatLngBounds.from(60.071, 30.63, 59.796, 30.042))
-        map.setMinZoomPreference(11.0)
+        map.setLatLngBoundsForCameraTarget(region.bounds)
         map.setMaxZoomPreference(18.0)
+        val minZoom = map.getCameraForLatLngBounds(region.bounds, IntArray(4))
+            ?.zoom?.coerceIn(0.0, 18.0) ?: 0.0
+        map.setMinZoomPreference(minZoom)
         val camera = getSharedPreferences("camera", MODE_PRIVATE)
+        val key = region.id
+        val center = region.bounds.center
+        val saved = LatLng(
+            camera.getFloat("$key.latitude", center.latitude.toFloat()).toDouble(),
+            camera.getFloat("$key.longitude", center.longitude.toFloat()).toDouble(),
+        )
         map.cameraPosition = CameraPosition.Builder()
-            .target(LatLng(
-                camera.getFloat("latitude", 59.9395f).toDouble(),
-                camera.getFloat("longitude", 30.314f).toDouble(),
-            ))
-            .zoom(camera.getFloat("zoom", 14.4f).toDouble())
-            .bearing(camera.getFloat("bearing", 0f).toDouble())
+            .target(if (region.bounds.contains(saved)) saved else center)
+            .zoom(camera.getFloat("$key.zoom", 14.4f).toDouble().coerceIn(minZoom, 18.0))
+            .bearing(camera.getFloat("$key.bearing", 0f).toDouble())
             .build()
         map.addOnCameraIdleListener {
             val position = map.cameraPosition
             position.target?.let { center ->
                 camera.edit()
-                    .putFloat("latitude", center.latitude.toFloat())
-                    .putFloat("longitude", center.longitude.toFloat())
-                    .putFloat("zoom", position.zoom.toFloat())
-                    .putFloat("bearing", position.bearing.toFloat())
+                    .putFloat("$key.latitude", center.latitude.toFloat())
+                    .putFloat("$key.longitude", center.longitude.toFloat())
+                    .putFloat("$key.zoom", position.zoom.toFloat())
+                    .putFloat("$key.bearing", position.bearing.toFloat())
                     .apply()
             }
         }
-        val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        val style = if (night == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
-        map.setStyle("asset://styles/$style.json") { loadingFailed = false }
+        mapView.addOnDidFinishLoadingMapListener {
+            if (message == null) lifecycleScope.launch(Dispatchers.IO) { region.confirmInstall() }
+        }
+        map.setStyle(Style.Builder().fromJson(region.style))
     }
 
     override fun onStart() {

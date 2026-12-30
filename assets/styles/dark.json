@@ -2,9 +2,13 @@
   "version": 8,
   "glyphs": "asset://fonts/{fontstack}/{range}.pbf",
   "sources": {
-    "spb": {
+    "basemap": {
       "type": "vector",
-      "url": "pmtiles://asset://spb.pmtiles"
+      "url": "pmtiles://basemap.pmtiles"
+    },
+    "places": {
+      "type": "vector",
+      "url": "pmtiles://places.pmtiles"
     }
   },
   "layers": [
@@ -18,7 +22,7 @@
     {
       "id": "land",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "land",
       "paint": {
         "fill-color": [
@@ -76,7 +80,7 @@
     {
       "id": "sites",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "sites",
       "paint": {
         "fill-color": [
@@ -134,7 +138,7 @@
     {
       "id": "ocean",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "ocean",
       "paint": {
         "fill-color": "#103a5b"
@@ -145,7 +149,7 @@
     {
       "id": "water_polygons",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "water_polygons",
       "paint": {
         "fill-color": "#103a5b"
@@ -156,7 +160,7 @@
     {
       "id": "stream",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "water_lines",
       "paint": {
         "line-color": "#103a5b",
@@ -183,7 +187,7 @@
     {
       "id": "pier_polygons",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "pier_polygons",
       "paint": {
         "fill-color": "#202939"
@@ -194,7 +198,7 @@
     {
       "id": "bridges",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "bridges",
       "paint": {
         "fill-color": "#182332"
@@ -205,7 +209,7 @@
     {
       "id": "street_polygons",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "street_polygons",
       "paint": {
         "fill-color": "#465569"
@@ -216,7 +220,7 @@
     {
       "id": "houses",
       "type": "fill",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "buildings",
       "paint": {
         "fill-color": "#2b3749",
@@ -241,7 +245,7 @@
     {
       "id": "rail",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets",
       "paint": {
         "line-color": "#182332",
@@ -305,7 +309,7 @@
     {
       "id": "path",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets",
       "paint": {
         "line-color": "#465569",
@@ -354,7 +358,7 @@
     {
       "id": "local-outline",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets",
       "paint": {
         "line-color": "#182332",
@@ -452,7 +456,7 @@
     {
       "id": "local-road",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets",
       "paint": {
         "line-color": "#465569",
@@ -550,7 +554,7 @@
     {
       "id": "major-outline",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets",
       "paint": {
         "line-color": "#182332",
@@ -604,7 +608,7 @@
     {
       "id": "major-road",
       "type": "line",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets",
       "paint": {
         "line-color": "#627590",
@@ -656,750 +660,230 @@
       ]
     },
     {
-      "id": "poi-pitch",
+      "id": "poi-places",
       "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 17,
+      "source": "places",
+      "source-layer": "places",
+      "minzoom": 12,
       "filter": [
-        "in",
+        "<=",
         [
           "get",
-          "leisure"
+          "rank"
         ],
         [
-          "literal",
-          [
-            "pitch"
-          ]
+          "zoom"
         ]
       ],
       "layout": {
-        "icon-image": "pitch-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#94dfb2",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-playground",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 17,
-      "filter": [
-        "in",
-        [
+        "symbol-sort-key": [
           "get",
-          "leisure"
+          "rank"
         ],
-        [
-          "literal",
+        "icon-image": [
+          "concat",
           [
-            "playground"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "playground-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#94dfb2",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-bank",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "bank",
-            "atm"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "bank-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#c1d1dc",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-post",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "post_office"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "post-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#c1d1dc",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-doctor",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "clinic",
-            "doctors"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "doctor-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffa4ae",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-fitness-centre",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "leisure"
-        ],
-        [
-          "literal",
-          [
-            "sports_centre",
-            "swimming_pool"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "fitness-centre-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#94dfb2",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-convenience",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "shop"
-        ],
-        [
-          "literal",
-          [
-            "convenience"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "convenience-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#9acaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-fast-food",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "fast_food"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "fast-food-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffc088",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-bar",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
+            "match",
+            [
+              "get",
+              "category"
+            ],
+            [
+              "railway_station",
+              "railway_halt"
+            ],
+            "rail",
+            [
+              "subway_station",
+              "subway_entrance"
+            ],
+            "rail-metro",
+            [
+              "airport"
+            ],
+            "airport",
+            [
+              "tram_stop"
+            ],
+            "rail-light",
+            [
+              "bus_stop",
+              "bus_station"
+            ],
+            "bus",
+            [
+              "ferry_terminal"
+            ],
+            "ferry",
+            [
+              "museum"
+            ],
+            "museum",
+            [
+              "theatre"
+            ],
+            "theatre",
+            [
+              "monument",
+              "castle"
+            ],
+            "monument",
+            [
+              "viewpoint",
+              "attraction"
+            ],
+            "viewpoint",
+            [
+              "cinema",
+              "arts_centre"
+            ],
+            "cinema",
+            [
+              "hospital"
+            ],
+            "hospital",
+            [
+              "pharmacy"
+            ],
+            "pharmacy",
+            [
+              "clinic",
+              "doctors"
+            ],
+            "doctor",
+            [
+              "dentist"
+            ],
+            "dentist",
+            [
+              "cafe"
+            ],
+            "cafe",
+            [
+              "restaurant"
+            ],
+            "restaurant",
+            [
+              "bakery"
+            ],
+            "bakery",
+            [
+              "bar",
+              "pub"
+            ],
             "bar",
-            "pub"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "bar-circle",
+            [
+              "fast_food"
+            ],
+            "fast-food",
+            [
+              "supermarket"
+            ],
+            "grocery",
+            [
+              "convenience_store"
+            ],
+            "convenience",
+            [
+              "pickup_point"
+            ],
+            "shop",
+            [
+              "hotel",
+              "hostel",
+              "guest_house"
+            ],
+            "lodging",
+            [
+              "post_office"
+            ],
+            "post",
+            [
+              "bank",
+              "atm"
+            ],
+            "bank",
+            [
+              "toilets"
+            ],
+            "toilet",
+            [
+              "stadium"
+            ],
+            "stadium",
+            [
+              "sports_centre",
+              "swimming_pool"
+            ],
+            "fitness-centre",
+            [
+              "playground"
+            ],
+            "playground",
+            [
+              "pitch"
+            ],
+            "pitch",
+            [
+              "park",
+              "garden"
+            ],
+            "park",
+            [
+              "bench"
+            ],
+            "bench",
+            [
+              "drinking_water",
+              "spring"
+            ],
+            "drinking-water",
+            [
+              "shelter",
+              "alpine_hut"
+            ],
+            "shelter",
+            [
+              "picnic_site",
+              "picnic_table"
+            ],
+            "picnic-site",
+            [
+              "camp_site"
+            ],
+            "campsite",
+            [
+              "bicycle_parking",
+              "bicycle_repair_station",
+              "bicycle_shop"
+            ],
+            "bicycle",
+            [
+              "bicycle_rental"
+            ],
+            "bicycle-share",
+            [
+              "fuel"
+            ],
+            "fuel",
+            [
+              "charging_station"
+            ],
+            "charging-station",
+            [
+              "parking",
+              "parking_entrance"
+            ],
+            "parking",
+            [
+              "car_repair",
+              "car_wash"
+            ],
+            "car-repair",
+            "shop"
+          ],
+          "-circle"
+        ],
         "icon-size": [
           "interpolate",
           [
@@ -1464,1544 +948,206 @@
         "text-optional": true
       },
       "paint": {
-        "text-color": "#ffc088",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-bakery",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "shop"
-        ],
-        [
-          "literal",
-          [
-            "bakery"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "bakery-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
+        "text-color": [
+          "match",
           [
             "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
+            "category"
           ],
           [
-            "zoom"
+            "railway_station",
+            "railway_halt"
           ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffc088",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-bus",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "public_transport",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "kind"
-        ],
-        [
-          "literal",
+          "#8bdcff",
+          [
+            "subway_station",
+            "subway_entrance"
+          ],
+          "#8bdcff",
+          [
+            "airport"
+          ],
+          "#8bdcff",
+          [
+            "tram_stop"
+          ],
+          "#8bdcff",
           [
             "bus_stop",
             "bus_station"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "bus-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
           ],
+          "#8bdcff",
           [
-            "zoom"
+            "ferry_terminal"
           ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
+          "#8bdcff",
           [
-            "linear"
+            "museum"
           ],
+          "#dbbaff",
           [
-            "zoom"
+            "theatre"
           ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
+          "#dbbaff",
           [
-            "get",
-            "name"
+            "monument",
+            "castle"
           ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
+          "#dbbaff",
           [
-            "linear"
+            "viewpoint",
+            "attraction"
           ],
+          "#dbbaff",
           [
-            "zoom"
+            "cinema",
+            "arts_centre"
           ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#8bdcff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-rail-light",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "public_transport",
-      "minzoom": 16,
-      "filter": [
-        "in",
-        [
-          "get",
-          "kind"
-        ],
-        [
-          "literal",
+          "#dbbaff",
           [
-            "tram_stop"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "rail-light-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
+            "hospital"
           ],
+          "#ffa4ae",
           [
-            "zoom"
+            "pharmacy"
           ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
+          "#ffa4ae",
           [
-            "linear"
+            "clinic",
+            "doctors"
           ],
+          "#ffa4ae",
           [
-            "zoom"
+            "dentist"
           ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
+          "#ffa4ae",
           [
-            "get",
-            "name"
+            "cafe"
           ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
+          "#ffc088",
           [
-            "linear"
+            "restaurant"
           ],
+          "#ffc088",
           [
-            "zoom"
+            "bakery"
           ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#8bdcff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-lodging",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "tourism"
-        ],
-        [
-          "literal",
+          "#ffc088",
+          [
+            "bar",
+            "pub"
+          ],
+          "#ffc088",
+          [
+            "fast_food"
+          ],
+          "#ffc088",
+          [
+            "supermarket"
+          ],
+          "#9acaff",
+          [
+            "convenience_store"
+          ],
+          "#9acaff",
+          [
+            "pickup_point"
+          ],
+          "#9acaff",
           [
             "hotel",
             "hostel",
             "guest_house"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "lodging-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
           ],
+          "#c5baff",
           [
-            "zoom"
+            "post_office"
           ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
+          "#c1d1dc",
           [
-            "linear"
+            "bank",
+            "atm"
           ],
+          "#c1d1dc",
           [
-            "zoom"
+            "toilets"
           ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#c5baff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-restaurant",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "restaurant"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "restaurant-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffc088",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-cafe",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "cafe"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "cafe-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffc088",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-pharmacy",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "pharmacy"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "pharmacy-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffa4ae",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-grocery",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "shop"
-        ],
-        [
-          "literal",
-          [
-            "supermarket"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "grocery-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#9acaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-cinema",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "cinema",
-            "arts_centre"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "cinema-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#dbbaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-ferry",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "public_transport",
-      "minzoom": 15,
-      "filter": [
-        "in",
-        [
-          "get",
-          "kind"
-        ],
-        [
-          "literal",
-          [
-            "ferry_terminal"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "ferry-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#8bdcff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-hospital",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "hospital"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "hospital-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#ffa4ae",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-stadium",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "leisure"
-        ],
-        [
-          "literal",
+          "#c1d1dc",
           [
             "stadium"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "stadium-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
           ],
+          "#94dfb2",
           [
-            "zoom"
+            "sports_centre",
+            "swimming_pool"
           ],
-          14,
-          0.9,
-          17,
-          1.1
+          "#94dfb2",
+          [
+            "playground"
+          ],
+          "#94dfb2",
+          [
+            "pitch"
+          ],
+          "#94dfb2",
+          [
+            "park",
+            "garden"
+          ],
+          "#94dfb2",
+          [
+            "bench"
+          ],
+          "#94dfb2",
+          [
+            "drinking_water",
+            "spring"
+          ],
+          "#94dfb2",
+          [
+            "shelter",
+            "alpine_hut"
+          ],
+          "#94dfb2",
+          [
+            "picnic_site",
+            "picnic_table"
+          ],
+          "#94dfb2",
+          [
+            "camp_site"
+          ],
+          "#94dfb2",
+          [
+            "bicycle_parking",
+            "bicycle_repair_station",
+            "bicycle_shop"
+          ],
+          "#8bdcff",
+          [
+            "bicycle_rental"
+          ],
+          "#8bdcff",
+          [
+            "fuel"
+          ],
+          "#8bdcff",
+          [
+            "charging_station"
+          ],
+          "#8bdcff",
+          [
+            "parking",
+            "parking_entrance"
+          ],
+          "#8bdcff",
+          [
+            "car_repair",
+            "car_wash"
+          ],
+          "#c1d1dc",
+          "#c1d1dc"
         ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#94dfb2",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-viewpoint",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "tourism"
-        ],
-        [
-          "literal",
-          [
-            "viewpoint",
-            "attraction"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "viewpoint-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#dbbaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-monument",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "historic"
-        ],
-        [
-          "literal",
-          [
-            "monument",
-            "castle"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "monument-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#dbbaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-theatre",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "amenity"
-        ],
-        [
-          "literal",
-          [
-            "theatre"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "theatre-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#dbbaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-museum",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "pois",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "tourism"
-        ],
-        [
-          "literal",
-          [
-            "museum"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "museum-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#dbbaff",
-        "text-halo-color": "#202939",
-        "text-halo-width": 1.5
-      }
-    },
-    {
-      "id": "poi-rail",
-      "type": "symbol",
-      "source": "spb",
-      "source-layer": "public_transport",
-      "minzoom": 14,
-      "filter": [
-        "in",
-        [
-          "get",
-          "kind"
-        ],
-        [
-          "literal",
-          [
-            "station",
-            "halt"
-          ]
-        ]
-      ],
-      "layout": {
-        "icon-image": "rail-circle",
-        "icon-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          0.9,
-          17,
-          1.1
-        ],
-        "icon-padding": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          15,
-          16,
-          8,
-          18,
-          4
-        ],
-        "text-field": [
-          "coalesce",
-          [
-            "get",
-            "name"
-          ],
-          ""
-        ],
-        "text-font": [
-          "OpenSans"
-        ],
-        "text-size": [
-          "interpolate",
-          [
-            "linear"
-          ],
-          [
-            "zoom"
-          ],
-          14,
-          11,
-          17,
-          13
-        ],
-        "text-max-width": 9,
-        "text-variable-anchor": [
-          "left",
-          "right",
-          "top",
-          "bottom"
-        ],
-        "text-radial-offset": 1.05,
-        "text-padding": 3,
-        "text-optional": true
-      },
-      "paint": {
-        "text-color": "#8bdcff",
         "text-halo-color": "#202939",
         "text-halo-width": 1.5
       }
@@ -3009,7 +1155,7 @@
     {
       "id": "district",
       "type": "symbol",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "place_labels",
       "paint": {
         "text-color": "#e8effa",
@@ -3065,7 +1211,7 @@
     {
       "id": "avenues",
       "type": "symbol",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "street_labels",
       "paint": {
         "text-color": "#e8effa",
@@ -3126,7 +1272,7 @@
     {
       "id": "rivers",
       "type": "symbol",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "water_lines_labels",
       "paint": {
         "text-color": "#89c9f9",
@@ -3166,7 +1312,7 @@
     {
       "id": "squares",
       "type": "symbol",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "streets_polygons_labels",
       "paint": {
         "text-color": "#e8effa",
@@ -3206,7 +1352,7 @@
     {
       "id": "streets",
       "type": "symbol",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "street_labels",
       "paint": {
         "text-color": "#e8effa",
@@ -3270,7 +1416,7 @@
     {
       "id": "numbers",
       "type": "symbol",
-      "source": "spb",
+      "source": "basemap",
       "source-layer": "addresses",
       "paint": {
         "text-color": "#e8effa",
