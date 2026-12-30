@@ -6,10 +6,10 @@ const SAMPLE_BYTES: usize = 64 * DICT_SIZE;
 
 pub(super) fn compress_tags(tx: &Transaction<'_>) -> Result<()> {
     // Stage raw tags in SQLite, not in an in-memory copy of the entire region.
-    let count: usize = tx.query_row("SELECT count(*) FROM places", [], |r| r.get(0))?;
+    let count: usize = tx.query_row("SELECT count(*) FROM tag_sets", [], |r| r.get(0))?;
     let mut samples = Vec::new();
     let mut bytes = 0;
-    let mut query = tx.prepare("SELECT tags FROM places ORDER BY id")?;
+    let mut query = tx.prepare("SELECT tags FROM tag_sets ORDER BY id")?;
     let stride = count.div_ceil(16_384).max(1);
     let mut rows = query.query([])?;
     let mut index = 0usize;
@@ -33,8 +33,8 @@ pub(super) fn compress_tags(tx: &Transaction<'_>) -> Result<()> {
     drop(samples);
     let mut compressor = zstd::bulk::Compressor::with_dictionary(3, &dict)?;
     // Finish each SELECT before updating the rows it returned.
-    let mut batch = tx.prepare("SELECT id,tags FROM places WHERE id>? ORDER BY id LIMIT 512")?;
-    let mut update = tx.prepare("UPDATE places SET codec=1,tags=? WHERE id=?")?;
+    let mut batch = tx.prepare("SELECT id,tags FROM tag_sets WHERE id>? ORDER BY id LIMIT 512")?;
+    let mut update = tx.prepare("UPDATE tag_sets SET codec=1,tags=? WHERE id=?")?;
     let mut last_id = 0i64;
     loop {
         let records = batch
@@ -83,7 +83,7 @@ mod tests {
             }
         };
         for i in 1..=2400 {
-            tx.prepare_cached("INSERT INTO places VALUES(?,NULL,0,0,'cafe',NULL,0,?)")
+            tx.prepare_cached("INSERT INTO tag_sets VALUES(?,0,?)")
                 .unwrap()
                 .execute(params![i * 4, tags(i)])
                 .unwrap();
@@ -97,7 +97,7 @@ mod tests {
             )
             .unwrap();
         let mut decoder = zstd::bulk::Decompressor::with_dictionary(&dict).unwrap();
-        let mut stmt = tx.prepare("SELECT id,codec,tags FROM places").unwrap();
+        let mut stmt = tx.prepare("SELECT id,codec,tags FROM tag_sets").unwrap();
         let mut rows = stmt.query([]).unwrap();
         let mut seen = [0; 2];
         while let Some(row) = rows.next().unwrap() {

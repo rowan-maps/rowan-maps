@@ -1,8 +1,8 @@
 mod compression;
 
 use anyhow::{Context, Result, ensure};
-use rowan_features::{Category, Feature, Place, search_key};
-use rusqlite::{Connection, Transaction, params};
+use rowan_features::{Category, Feature, GeometryType, Place, Position, search_key};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::BTreeSet, path::Path};
 
 pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
@@ -10,8 +10,17 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     db.execute_batch("PRAGMA page_size=4096; PRAGMA foreign_keys=ON;")?;
     let tx = db.transaction()?;
     tx.execute_batch(include_str!("schema.sql"))?;
+    // Index the canonical JSON only while importing. No in-memory table of all
+    // unique tags and no duplicate copy of the payloads in the shipped database.
+    tx.execute_batch("CREATE UNIQUE INDEX raw_tags ON tag_sets(tags)")?;
+    crate::import_features(input, |item, position| {
+        insert_feature(&tx, &item.feature, position)
+            .with_context(|| format!("importing feature {:?}", item.feature.id.osm()))
+    })?;
+    tx.execute_batch("DROP INDEX raw_tags")?;
     let timestamp = crate::import(input, |feature, place| {
-        insert(&tx, feature, place).with_context(|| format!("importing {:?}", feature.id.osm()))
+        insert_place(&tx, feature, place)
+            .with_context(|| format!("importing place {:?}", feature.id.osm()))
     })?;
     tx.execute(
         "INSERT INTO metadata VALUES ('region_id', ?), ('build_id', ?),
@@ -48,26 +57,58 @@ fn category_name(category: Category) -> Result<String> {
     Ok(name)
 }
 
-fn insert(tx: &Transaction<'_>, feature: &Feature, place: &Place) -> Result<()> {
+fn insert_feature(
+    tx: &Transaction<'_>,
+    feature: &Feature,
+    position: Option<Position>,
+) -> Result<()> {
+    // Tags are a BTreeMap, so the byte representation is independent of PBF tag order.
+    let tags = serde_json::to_vec(&feature.tags)?;
+    let existing = tx
+        .prepare_cached("SELECT id FROM tag_sets WHERE tags=?")?
+        .query_row([&tags], |row| row.get::<_, i64>(0))
+        .optional()?;
+    let tag_set_id = match existing {
+        Some(id) => id,
+        None => tx
+            .prepare_cached("INSERT INTO tag_sets (codec,tags) VALUES (0,?)")?
+            .insert([&tags])?,
+    };
+    let geometry = match feature.geometry_type {
+        GeometryType::Point => 0,
+        GeometryType::Line => 1,
+        GeometryType::Area => 2,
+    };
+    tx.prepare_cached(
+        "INSERT INTO features (id,osm_version,geometry_type,lon_e7,lat_e7,tag_set_id)
+                       VALUES (?,?,?,?,?,?)",
+    )?
+    .execute(params![
+        feature.id.raw(),
+        feature.osm_version,
+        geometry,
+        position.map(|p| p.lon_e7),
+        position.map(|p| p.lat_e7),
+        tag_set_id
+    ])?;
+    Ok(())
+}
+
+fn insert_place(tx: &Transaction<'_>, feature: &Feature, place: &Place) -> Result<()> {
     ensure!(
         feature.id == place.feature_id,
         "place does not reference its source feature"
     );
     let id = feature.id.raw();
     let (primary, extra) = place.categories.split_first().context("missing category")?;
-    tx.prepare_cached(
-        "INSERT INTO places (id,osm_version,lon_e7,lat_e7,category,name,codec,tags)
-                       VALUES (?,?,?,?,?,?,0,?)",
-    )?
-    .execute(params![
-        id,
-        feature.osm_version,
-        place.position.lon_e7,
-        place.position.lat_e7,
-        category_name(*primary)?,
-        feature.tags.get("name"),
-        serde_json::to_vec(&feature.tags)?
-    ])?;
+    tx.prepare_cached("INSERT INTO places (id,lon_e7,lat_e7,category,name) VALUES (?,?,?,?,?)")?
+        .execute(params![
+            id,
+            place.position.lon_e7,
+            place.position.lat_e7,
+            category_name(*primary)?,
+            feature.tags.get("name")
+        ])?;
     for (i, &category) in extra.iter().enumerate() {
         tx.prepare_cached("INSERT INTO extra_categories VALUES (?,?,?)")?
             .execute(params![id, i + 1, category_name(category)?])?;
@@ -115,7 +156,7 @@ fn is_search_name(key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rowan_features::{FeatureId, GeometryType, Position};
+    use rowan_features::FeatureId;
 
     #[test]
     fn aliases_are_deduplicated_per_object_without_modifying_tags() {
@@ -147,7 +188,8 @@ mod tests {
                 },
                 categories: vec![Category::Cafe],
             };
-            insert(&tx, &feature, &place).unwrap();
+            insert_feature(&tx, &feature, Some(place.position)).unwrap();
+            insert_place(&tx, &feature, &place).unwrap();
         }
         let mut stmt = tx
             .prepare("SELECT key FROM search_names ORDER BY key,place_id")
@@ -170,7 +212,7 @@ mod tests {
         );
         let raw: Vec<u8> = tx
             .query_row(
-                "SELECT tags FROM places WHERE osm_version IS NULL LIMIT 1",
+                "SELECT tags FROM features JOIN tag_sets ON tag_set_id=tag_sets.id WHERE osm_version IS NULL LIMIT 1",
                 [],
                 |r| r.get(0),
             )
