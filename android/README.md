@@ -2,11 +2,21 @@
 
 The APK contains the Neva styles, fonts and sprites. Map data lives in the app's private, non-backed-up storage. This prototype opens one installed region at a time.
 
-Use JDK 17 or later, Android SDK 36, `adb` on `PATH`, Python 3.9+ and the [Rowan map compiler](../tools/map-compiler/README.md). From the repository root, install the debug app on a connected device or emulator:
+Use JDK 17 or later, Android SDK 36, Rust 1.90 or later, Python 3.9+ and the [Rowan map compiler](../tools/map-compiler/README.md). Put `adb`, `sdkmanager`, `cargo` and `rustup` on `PATH`. Install the native build tools once:
+
+```sh
+sdkmanager "ndk;28.2.13676358"
+cargo install cargo-ndk --version 4.1.2 --locked
+rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+```
+
+From the repository root, install the debug app on a connected device or emulator:
 
 ```sh
 android/gradlew -p android :app:installDebug
 ```
+
+Gradle builds [`rowan-ffi`](../core/ffi) with Cargo's `mobile` profile for all four ABIs. It generates Kotlin bindings from the ARM64 library using the same locked UniFFI version. Generated sources and native libraries live under `android/app/build`. Android Studio must inherit a `PATH` that includes `cargo` and `cargo-ndk`.
 
 Build a [region directory](../tools/map-compiler/README.md#build-a-region) or obtain an existing one. Install it separately:
 
@@ -17,5 +27,15 @@ python3 scripts/install_region.py data/ru-saint-petersburg
 Pass `--serial emulator-5554` or set `ANDROID_SERIAL` to select a device. The script uses `adb run-as`, so it requires a debuggable app. The host runs `map-compiler validate --region` through Cargo. Installing a prebuilt region does not require Tilemaker.
 
 To update the map, run the same script with the new directory. It verifies the transferred files against the manifest before switching the active region and restarting the app. Keep the device connected until the app confirms that MapLibre loaded the map. The previous region is retained until then, so allow space for both copies during an update. The camera is saved by region ID. Clearing app data or uninstalling the app removes the region.
+
+The app opens `rowan-region` on an IO worker and closes its read-only catalog when the activity is destroyed. MapLibre reads the PMTiles files directly. To run the binding tests against the installed region on one device:
+
+```sh
+android/gradlew -p android :app:assembleDebugAndroidTest
+adb install -r android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+adb shell am instrument -w -e featureId 911878 -e category castle app.rowanmaps.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. For another region, supply a packed `featureId` and optionally its expected primary `category` or `name`. Without a feature ID the lookup test is skipped.
 
 For the browser preview, put the Saint Petersburg region in `data/ru-saint-petersburg`, run `npm ci --prefix preview`, then `node preview/server.mjs` and open [localhost](http://127.0.0.1:8080/). After changing the POI rules in `preview/places.mjs`, regenerate the shared assets with `node preview/generate.mjs` and run `node preview/check.mjs`.

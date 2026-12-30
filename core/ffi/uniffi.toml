@@ -1,0 +1,4 @@
+[crates.rowan_ffi.bindings.kotlin]
+package_name = "app.rowanmaps.core"
+cdylib_name = "rowan_ffi"
+android = true

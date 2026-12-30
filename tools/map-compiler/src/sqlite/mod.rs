@@ -1,7 +1,8 @@
 mod compression;
 
 use anyhow::{Context, Result, ensure};
-use rowan_features::{Category, Feature, GeometryType, Place, Position, search_key};
+use rowan_features::{Feature, GeometryType, Place, Position, search_key};
+use rowan_region::format::category_name;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::BTreeSet, path::Path};
 
@@ -48,13 +49,6 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     );
     db.close().map_err(|(_, err)| err)?;
     Ok(())
-}
-
-fn category_name(category: Category) -> Result<String> {
-    let serde_json::Value::String(name) = serde_json::to_value(category)? else {
-        anyhow::bail!("expected a string category");
-    };
-    Ok(name)
 }
 
 fn insert_feature(
@@ -159,7 +153,7 @@ pub(crate) fn name_locale(key: &str) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rowan_features::FeatureId;
+    use rowan_features::{Category, FeatureId};
 
     #[test]
     fn aliases_are_deduplicated_per_object_without_modifying_tags() {
