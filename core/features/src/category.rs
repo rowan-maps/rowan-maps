@@ -10,6 +10,13 @@ pub enum CategoryGroup {
     Accommodation,
     Outdoors,
     Services,
+    Cycling,
+    Driving,
+    StreetFurniture,
+    Pedestrian,
+    Tourism,
+    Nature,
+    Infrastructure,
 }
 
 /// Discriminants are classification priorities (lower wins), not storage IDs
@@ -25,6 +32,8 @@ pub enum Category {
     BusStop = 140,
     TramStop = 150,
     FerryTerminal = 160,
+    Airport = 170,
+    SubwayEntrance = 180,
     Museum = 200,
     Theatre = 210,
     Cinema = 220,
@@ -61,6 +70,41 @@ pub enum Category {
     Bank = 810,
     Atm = 820,
     Toilets = 830,
+    BicycleParking = 900,
+    BicycleRental = 910,
+    BicycleRepairStation = 920,
+    BicycleShop = 930,
+    Fuel = 1000,
+    ChargingStation = 1010,
+    Parking = 1020,
+    ParkingEntrance = 1030,
+    CarWash = 1040,
+    CarRepair = 1050,
+    DrinkingWater = 1100,
+    Shelter = 1110,
+    Spring = 1200,
+    CampSite = 1210,
+    PicnicSite = 1220,
+    AlpineHut = 1230,
+    Bench = 1300,
+    PicnicTable = 1310,
+    WasteBasket = 1320,
+    StreetLamp = 1330,
+    Bollard = 1400,
+    Gate = 1410,
+    LiftGate = 1420,
+    CycleBarrier = 1430,
+    Crossing = 1440,
+    FireHydrant = 1500,
+    PowerPole = 1510,
+    UtilityPole = 1520,
+    PowerLine = 1530,
+    Tree = 1600,
+    WaterBody = 1610,
+    Waterway = 1620,
+    Building = 1700,
+    Road = 1710,
+    Fence = 1720,
 }
 
 impl Category {
@@ -72,7 +116,7 @@ impl Category {
         use Category::*;
         match self {
             SubwayStation | RailwayStation | RailwayHalt | BusStation | BusStop | TramStop
-            | FerryTerminal => CategoryGroup::Transport,
+            | FerryTerminal | Airport | SubwayEntrance => CategoryGroup::Transport,
             Museum | Theatre | Cinema | ArtsCentre | Castle | Monument | Viewpoint | Attraction => {
                 CategoryGroup::Culture
             }
@@ -84,6 +128,44 @@ impl Category {
                 CategoryGroup::Outdoors
             }
             PostOffice | Bank | Atm | Toilets => CategoryGroup::Services,
+            BicycleParking | BicycleRental | BicycleRepairStation | BicycleShop | CycleBarrier => {
+                CategoryGroup::Cycling
+            }
+            Fuel | ChargingStation | Parking | ParkingEntrance | CarWash | CarRepair => {
+                CategoryGroup::Driving
+            }
+            Bench | PicnicTable | WasteBasket | StreetLamp => CategoryGroup::StreetFurniture,
+            DrinkingWater | Shelter | Crossing => CategoryGroup::Pedestrian,
+            CampSite | PicnicSite | AlpineHut => CategoryGroup::Tourism,
+            Tree | Spring | WaterBody | Waterway => CategoryGroup::Nature,
+            Bollard | Gate | LiftGate | FireHydrant | PowerPole | UtilityPole | PowerLine
+            | Building | Road | Fence => CategoryGroup::Infrastructure,
         }
+    }
+
+    /// Eligibility for catalog lookup (including category searches), independent
+    /// of rendering, access restrictions, and whether a name is available.
+    pub const fn is_place(self) -> bool {
+        use Category::*;
+        !matches!(
+            self,
+            WasteBasket
+                | StreetLamp
+                | Bollard
+                | Gate
+                | LiftGate
+                | CycleBarrier
+                | Crossing
+                | FireHydrant
+                | PowerPole
+                | UtilityPole
+                | PowerLine
+                | Tree
+                | WaterBody
+                | Waterway
+                | Building
+                | Road
+                | Fence
+        )
     }
 }

@@ -15,7 +15,7 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     })?;
     tx.execute(
         "INSERT INTO metadata VALUES ('region_id', ?), ('build_id', ?),
-            ('compiler_version', ?), ('classification_version', 1)",
+            ('compiler_version', ?), ('classification_version', 2)",
         params![
             region,
             uuid::Uuid::new_v4().to_string(),

@@ -2,6 +2,115 @@ use serde_json::Value;
 use std::{fs, process::Command};
 
 #[test]
+fn feature_export_retains_unknown_tags_without_inventing_a_category() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("features.jsonl");
+    let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
+        .args(["--input", "tests/unknown.osm.pbf", "--output"])
+        .arg(&path)
+        .arg("--all-features")
+        .output()
+        .unwrap();
+    assert!(result.status.success());
+    let data = fs::read_to_string(path).unwrap();
+    let rows: Vec<Value> = data
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0]["tags"]["custom:tag"], "unknown");
+    assert_eq!(rows[0]["categories"], serde_json::json!([]));
+    assert_eq!(rows[1]["geometry_type"], "area");
+    assert_eq!(rows[1]["tags"]["landuse"], "grass");
+}
+
+#[test]
+fn infrastructure_is_inspectable_without_polluting_the_place_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |filename: &str, extra: &[&str]| {
+        let output = dir.path().join(filename);
+        let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
+            .args(["--input", "tests/infrastructure.osm.pbf", "--output"])
+            .arg(&output)
+            .args(extra)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        output
+    };
+    let catalog = rusqlite::Connection::open(run("places.sqlite", &[])).unwrap();
+    let mut statement = catalog
+        .prepare("SELECT id,category FROM places ORDER BY id")
+        .unwrap();
+    let places: Vec<(i64, String)> = statement
+        .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    assert_eq!(
+        places,
+        [
+            (24, "bicycle_parking".into()),
+            (28, "drinking_water".into()),
+            (29, "cafe".into()),
+            (36, "bench".into())
+        ]
+    );
+    let count = |sql| {
+        catalog
+            .query_row(sql, [], |r| r.get::<_, usize>(0))
+            .unwrap()
+    };
+    assert_eq!(
+        count("SELECT count(*) FROM search_names WHERE key IN ('oak','ring','lake')"),
+        0
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM extra_categories WHERE category='building'"),
+        0
+    );
+    assert_eq!(
+        count("SELECT value FROM metadata WHERE key='classification_version'"),
+        2
+    );
+
+    let export = fs::read_to_string(run("features.jsonl", &["--all-features"])).unwrap();
+    let rows: Vec<Value> = export
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert_eq!(rows.len(), 11);
+    let find = |kind: &str, id: u64| {
+        rows.iter()
+            .find(|r| r["osm_type"] == kind && r["osm_id"] == id)
+            .unwrap()
+    };
+    assert_eq!(find("node", 5)["tags"]["species"], "Quercus robur");
+    assert_eq!(find("node", 6)["tags"]["access"], "private");
+    assert_eq!(
+        find("node", 8)["categories"],
+        serde_json::json!(["street_lamp", "power_pole"])
+    );
+    assert_eq!(find("way", 5)["geometry_type"], "line");
+    assert_eq!(find("way", 6)["geometry_type"], "line");
+    assert_eq!(
+        find("way", 7)["categories"],
+        serde_json::json!(["cafe", "building"])
+    );
+    assert_eq!(find("way", 8)["geometry_type"], "area");
+    assert_eq!(find("way", 9)["geometry_type"], "area");
+    assert_eq!(
+        find("relation", 5)["categories"],
+        serde_json::json!(["water_body"])
+    );
+    assert_eq!(find("relation", 5)["osm_version"], 4);
+}
+
+#[test]
 fn sqlite_export_preserves_identity_unnamed_places_and_categories() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("places.sqlite");

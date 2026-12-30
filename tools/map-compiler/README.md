@@ -10,6 +10,18 @@ cargo run --locked --release -p map-compiler -- --input data/spb.osm.pbf --outpu
 
 An output path ending in `.sqlite` selects the SQLite writer. `--region-id` defaults to the input filename without `.osm.pbf`. For a readable export, use `--output data/places.jsonl` without `--region-id`. Both formats contain the source identity, optional OSM version, representative coordinates in degrees × 10⁷, ordered categories and all original tags.
 
+## Features and places
+
+The default catalog includes destinations and amenities such as bicycle parking, drinking water, benches, charging stations and campsites. A feature can have both catalog and non-catalog categories: a café in a building keeps `building` in its tags but only `cafe` in its list of place categories. Access restrictions are preserved as tags. Inclusion in the catalog does not imply public access or visibility in every map style.
+
+To inspect source features independently of the catalog, use:
+
+```sh
+cargo run --locked --release -p map-compiler -- --input data/spb.osm.pbf --output data/features.jsonl --all-features
+```
+
+This single-pass metadata export includes tagged nodes, tagged ways and `multipolygon` or `boundary` relations from the entire extract. It retains objects that cross the region boundary, objects with no recognized category (`categories: []`) and metadata from incomplete areas. `geometry_type` is inferred from the source element, closure and tags, without validating or assembling polygons. Only nodes include coordinates. The file does not contain editable topology. `--all-features` requires `.jsonl` and cannot be combined with `--region-id`.
+
 ## SQLite format
 
 The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) and `user_version = 1`. Open the completed file read-only. The compiler builds a temporary database beside the destination, compacts it and checks integrity and foreign keys before replacing the output.
@@ -20,7 +32,7 @@ The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) 
 - `extra_categories` stores additional categories in rank order, starting at 1.
 - `search_names` indexes normalized names, aliases, brands and operators. Use `rowan_features::search_key` to normalize queries. A single key may refer to many places.
 
-## Import behavior
+## Catalog import behavior
 
 The importer reads the snapshot three times: relations, ways, then nodes. It retains geometry dependencies for matching areas rather than loading every node into memory. Keep the input unchanged during import. The output directory must exist. A failed read leaves an existing export intact.
 
