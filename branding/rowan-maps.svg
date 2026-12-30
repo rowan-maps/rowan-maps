@@ -1,0 +1,12 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <defs>
+    <linearGradient id="forest" x2=".25" y2="1"><stop stop-color="#ff6339"/><stop offset="1" stop-color="#ce2536"/></linearGradient>
+    <clipPath id="paper"><path d="M17 42Q17 37 22 35L48 24 80 37 105 26Q111 24 111 31V86Q111 91 106 93L80 104 48 91 23 102Q17 104 17 97Z"/></clipPath>
+  </defs>
+  <path fill="url(#forest)" d="M0 0H128V128H0Z"/>
+  <g transform="rotate(-8 64 64)" clip-path="url(#paper)">
+    <path fill="#fffaf2" d="M0 0H128V128H0Z"/>
+    <path fill="#ffcfba" d="M48 0H80V128H48Z"/>
+    <path fill="url(#forest)" d="M0 80C34 80 35 50 61 57S94 42 128 38V52C99 53 94 79 65 70S26 98 0 96Z"/>
+  </g>
+</svg>
