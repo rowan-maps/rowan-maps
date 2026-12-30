@@ -18,7 +18,7 @@ The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) 
 - `places.id` encodes `4 * osm_id + kind` (node 0, way 1, relation 2). The compiler rejects IDs that would exceed the exact integer range of JavaScript. `category` is the primary category and `name` is the unmodified `name` tag, or `NULL` if absent.
 - `places.tags` is a UTF-8 JSON object (`codec = 0`) or a Zstandard frame containing that JSON (`codec = 1`). Decode the latter using this database's dictionary. Small extracts skip training; individual records remain raw if compression does not reduce their size.
 - `extra_categories` stores additional categories in rank order, starting at 1.
-- `search_names` indexes normalized names, aliases, brands and operators. Use `rowan_places::search_key` to normalize queries. A single key may refer to many places.
+- `search_names` indexes normalized names, aliases, brands and operators. Use `rowan_features::search_key` to normalize queries. A single key may refer to many places.
 
 ## Import behavior
 

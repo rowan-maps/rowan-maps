@@ -1,7 +1,7 @@
 mod compression;
 
 use anyhow::{Context, Result, ensure};
-use rowan_places::{Category, Place, PlaceId, search_key};
+use rowan_features::{Category, Feature, Place, search_key};
 use rusqlite::{Connection, Transaction, params};
 use std::{collections::BTreeSet, path::Path};
 
@@ -10,8 +10,8 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     db.execute_batch("PRAGMA page_size=4096; PRAGMA foreign_keys=ON;")?;
     let tx = db.transaction()?;
     tx.execute_batch(include_str!("schema.sql"))?;
-    let timestamp = crate::import(input, |place| {
-        insert(&tx, &place).with_context(|| format!("importing {:?}", place.source))
+    let timestamp = crate::import(input, |feature, place| {
+        insert(&tx, feature, place).with_context(|| format!("importing {:?}", feature.id.osm()))
     })?;
     tx.execute(
         "INSERT INTO metadata VALUES ('region_id', ?), ('build_id', ?),
@@ -48,10 +48,12 @@ fn category_name(category: Category) -> Result<String> {
     Ok(name)
 }
 
-fn insert(tx: &Transaction<'_>, place: &Place) -> Result<()> {
-    let id = PlaceId::from_osm(place.source)
-        .context("OSM ID outside the supported range")?
-        .raw();
+fn insert(tx: &Transaction<'_>, feature: &Feature, place: &Place) -> Result<()> {
+    ensure!(
+        feature.id == place.feature_id,
+        "place does not reference its source feature"
+    );
+    let id = feature.id.raw();
     let (primary, extra) = place.categories.split_first().context("missing category")?;
     tx.prepare_cached(
         "INSERT INTO places (id,osm_version,lon_e7,lat_e7,category,name,codec,tags)
@@ -59,19 +61,19 @@ fn insert(tx: &Transaction<'_>, place: &Place) -> Result<()> {
     )?
     .execute(params![
         id,
-        place.osm_version,
+        feature.osm_version,
         place.position.lon_e7,
         place.position.lat_e7,
         category_name(*primary)?,
-        place.tags.get("name"),
-        serde_json::to_vec(&place.tags)?
+        feature.tags.get("name"),
+        serde_json::to_vec(&feature.tags)?
     ])?;
     for (i, &category) in extra.iter().enumerate() {
         tx.prepare_cached("INSERT INTO extra_categories VALUES (?,?,?)")?
             .execute(params![id, i + 1, category_name(category)?])?;
     }
     let mut names = tx.prepare_cached("INSERT INTO search_names VALUES (?,?)")?;
-    let keys: BTreeSet<_> = place
+    let keys: BTreeSet<_> = feature
         .tags
         .iter()
         .filter(|(k, _)| is_search_name(k))
@@ -113,24 +115,17 @@ fn is_search_name(key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rowan_places::{OsmId, OsmType, Position};
+    use rowan_features::{FeatureId, GeometryType, Position};
 
     #[test]
     fn aliases_are_deduplicated_per_object_without_modifying_tags() {
         let mut db = Connection::open_in_memory().unwrap();
         let tx = db.transaction().unwrap();
         tx.execute_batch(include_str!("schema.sql")).unwrap();
-        let mut place = Place {
-            source: OsmId {
-                osm_type: OsmType::Node,
-                osm_id: 1,
-            },
+        let mut feature = Feature {
+            id: FeatureId::from_raw(4).unwrap(),
             osm_version: None,
-            position: Position {
-                lon_e7: 0,
-                lat_e7: 0,
-            },
-            categories: vec![Category::Cafe],
+            geometry_type: GeometryType::Point,
             tags: [
                 ("name", "Ёлки   Палки"),
                 ("alt_name", "ЁЛКИ ПАЛКИ; Старое имя ;"),
@@ -142,9 +137,17 @@ mod tests {
             .map(|(k, v)| (k.to_owned(), v.to_owned()))
             .collect(),
         };
-        for id in [1, 2] {
-            place.source.osm_id = id;
-            insert(&tx, &place).unwrap();
+        for id in [4, 8] {
+            feature.id = FeatureId::from_raw(id).unwrap();
+            let place = Place {
+                feature_id: feature.id,
+                position: Position {
+                    lon_e7: 0,
+                    lat_e7: 0,
+                },
+                categories: vec![Category::Cafe],
+            };
+            insert(&tx, &feature, &place).unwrap();
         }
         let mut stmt = tx
             .prepare("SELECT key FROM search_names ORDER BY key,place_id")
@@ -172,6 +175,6 @@ mod tests {
                 |r| r.get(0),
             )
             .unwrap();
-        assert_eq!(raw, serde_json::to_vec(&place.tags).unwrap());
+        assert_eq!(raw, serde_json::to_vec(&feature.tags).unwrap());
     }
 }

@@ -1,7 +1,11 @@
-//! Shared offline place model.
+//! Shared OSM feature model and place classification, independent of the renderer.
 
+mod category;
+mod classify;
 mod id;
-pub use id::PlaceId;
+pub use category::{Category, CategoryGroup};
+pub use classify::classify;
+pub use id::FeatureId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use unicode_normalization::UnicodeNormalization;
@@ -39,64 +43,30 @@ pub struct Position {
     pub lat_e7: i32,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct Place {
-    #[serde(flatten)]
-    pub source: OsmId,
+/// Geometry of the source feature, not the shape of its marker on the map.
+/// An OSM way can be a line or an area.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GeometryType {
+    Point,
+    Line,
+    Area,
+}
+
+/// Original data available for inspection even without a searchable place.
+#[derive(Debug)]
+pub struct Feature {
+    pub id: FeatureId,
     /// Some providers strip version metadata. Never infer a version for editing.
     pub osm_version: Option<u32>,
-    #[serde(flatten)]
-    pub position: Position,
-    /// Primary category first. Category names are independent of map icons.
-    pub categories: Vec<Category>,
+    pub geometry_type: GeometryType,
     pub tags: BTreeMap<String, String>,
 }
 
-// Declaration order is classification priority, not the on-disk ID.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Category {
-    SubwayStation,
-    RailwayStation,
-    RailwayHalt,
-    BusStation,
-    BusStop,
-    TramStop,
-    FerryTerminal,
-    Museum,
-    Theatre,
-    Cinema,
-    ArtsCentre,
-    Castle,
-    Monument,
-    Viewpoint,
-    Attraction,
-    Hospital,
-    Clinic,
-    Doctors,
-    Dentist,
-    Pharmacy,
-    Bakery,
-    Cafe,
-    Restaurant,
-    FastFood,
-    Bar,
-    Pub,
-    Supermarket,
-    ConvenienceStore,
-    PickupPoint,
-    Hotel,
-    Hostel,
-    GuestHouse,
-    Park,
-    Garden,
-    Stadium,
-    SportsCentre,
-    SwimmingPool,
-    Playground,
-    Pitch,
-    PostOffice,
-    Bank,
-    Atm,
-    Toilets,
+/// A catalog entry refers to its source without duplicating its tags.
+#[derive(Debug)]
+pub struct Place {
+    pub feature_id: FeatureId,
+    pub position: Position,
+    /// Primary category first. Category names are independent of map icons.
+    pub categories: Vec<Category>,
 }
