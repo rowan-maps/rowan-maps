@@ -1,6 +1,6 @@
 # Rowan map compiler
 
-The compiler extracts feature metadata and a searchable place catalog from a current OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later:
+The compiler builds a vector basemap, feature metadata and a searchable place catalog from a current OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later:
 
 ```sh
 mkdir -p data
@@ -8,7 +8,23 @@ curl -fL https://download.bbbike.org/osm/bbbike/SanktPetersburg/SanktPetersburg.
 cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pbf --output data/features.sqlite --region-id ru-saint-petersburg
 ```
 
-The subcommand selects the output format regardless of the filename. Use `features` for SQLite and `export` for JSON Lines. The old invocation without a subcommand is no longer supported. `features --region-id` defaults to the input filename without `.osm.pbf`.
+The subcommand selects the output format regardless of the filename. Use `basemap` for PMTiles, `features` for SQLite and `export` for JSON Lines. `features --region-id` defaults to the input filename without `.osm.pbf`.
+
+## Vector basemap
+
+Only `basemap` needs [Tilemaker](https://github.com/systemed/tilemaker/tree/aaa9f89e00999c5708fe0122734ef2588cddf93e). The linked revision is the tested reference build. Install it on `PATH` or pass `--tilemaker /path/to/tilemaker`. The compiler embeds a [pinned Shortbread profile](vendor/shortbread/README.md) and a [Rowan overlay](profiles/rowan.lua); no extra profile download is needed.
+
+```sh
+cargo run --locked --release -p map-compiler -- basemap --input data/spb.osm.pbf --output data/basemap.pmtiles --ocean data/sea.shp
+```
+
+For coastal regions provide a regional ocean polygon shapefile in WGS84 (EPSG:4326), with matching `.shx` and `.dbf` files. Use the same prepared mask at all zoom levels. For a landlocked region replace `--ocean data/sea.shp` with `--inland`. Inland rivers and lakes still come from the PBF.
+
+The archive contains MVT geometry and labels at zooms 0–14. The `infrastructure` layer includes fences and power lines at z14. Separate `pois` and `public_transport` symbols are intentionally excluded. For OSM objects, resolve the native MVT ID together with `osm_type` (`node`, `way`, `relation`) to a Rowan feature ID. The external `ocean` mask has no OSM identity.
+
+Labels retain `name` and nonempty `name_<locale>` translations that differ from `name`, including script variants such as `name_zh-Hant`. Language choice and fallback belong to the client. Before replacing the destination the compiler checks the archive header, root directory and layer metadata. This is not a full scan of all tile features.
+
+To run the optional integration test against a real binary, use `TILEMAKER=/absolute/path/to/tilemaker cargo test --locked -p map-compiler --test basemap -- --include-ignored`. The synthetic fixture includes a multilingual road crossing a tile boundary, a fence, a building with an address and a café, and standalone POI and station nodes.
 
 ## Features and places
 
