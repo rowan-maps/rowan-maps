@@ -1,6 +1,43 @@
 use serde_json::Value;
 use std::{fs, process::Command};
 
+fn raw_tags(db: &rusqlite::Connection, id: i64) -> Value {
+    let bytes: Vec<u8> = db
+        .query_row(
+            "SELECT tags FROM features f JOIN tag_sets t ON t.id=f.tag_set_id
+             WHERE f.id=? AND t.codec=0",
+            [id],
+            |row| row.get(0),
+        )
+        .unwrap();
+    serde_json::from_slice(&bytes).unwrap()
+}
+
+#[test]
+fn sqlite_keeps_features_even_with_an_empty_place_catalog() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("features.sqlite");
+    let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
+        .args(["--input", "tests/unknown.osm.pbf", "--output"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let db = rusqlite::Connection::open(path).unwrap();
+    assert!(
+        !db.prepare("SELECT 1 FROM places")
+            .unwrap()
+            .exists([])
+            .unwrap()
+    );
+    assert_eq!(raw_tags(&db, 4)["custom:tag"], "unknown");
+    assert_eq!(raw_tags(&db, 17)["landuse"], "grass");
+}
+
 #[test]
 fn feature_export_retains_unknown_tags_without_inventing_a_category() {
     let dir = tempfile::tempdir().unwrap();
@@ -77,6 +114,25 @@ fn infrastructure_is_inspectable_without_polluting_the_place_catalog() {
         count("SELECT value FROM metadata WHERE key='classification_version'"),
         2
     );
+    assert_eq!(count("SELECT count(*) FROM features"), 11);
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM features WHERE id=21 AND geometry_type=1 AND lon_e7 IS NULL AND lat_e7 IS NULL"
+        ),
+        1
+    );
+    assert_eq!(
+        count("SELECT count(*) FROM features WHERE id=22 AND geometry_type=2 AND osm_version=4"),
+        1
+    );
+    assert_eq!(
+        count(
+            "SELECT count(*) FROM features WHERE id=20 AND geometry_type=0 AND lon_e7=300300000 AND lat_e7=590400000"
+        ),
+        1
+    );
+    assert_eq!(raw_tags(&catalog, 21)["barrier"], "fence");
+    assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
 
     let export = fs::read_to_string(run("features.jsonl", &["--all-features"])).unwrap();
     let rows: Vec<Value> = export
@@ -128,13 +184,31 @@ fn sqlite_export_preserves_identity_unnamed_places_and_categories() {
         rusqlite::Connection::open_with_flags(&output, rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY)
             .unwrap();
     let scalar = |sql| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
-    assert_eq!(scalar("PRAGMA user_version"), 1);
+    assert_eq!(scalar("PRAGMA user_version"), 2);
     assert_eq!(scalar("PRAGMA application_id"), 0x52574E50);
     assert_eq!(
         scalar("SELECT count(*) FROM places WHERE id IN (40,41,42)"),
         3
     );
-    assert_eq!(scalar("SELECT count(*) FROM places WHERE codec=0"), 3);
+    assert_eq!(scalar("SELECT count(*) FROM tag_sets WHERE codec<>0"), 0);
+    // An unresolved relation still has inspectable metadata, but no place.
+    assert_eq!(
+        scalar("SELECT count(*) FROM features WHERE id IN (42,46)"),
+        2
+    );
+    assert_eq!(
+        scalar("SELECT count(DISTINCT tag_set_id) FROM features WHERE id IN (42,46)"),
+        1
+    );
+    assert_eq!(
+        scalar("SELECT count(DISTINCT osm_version) FROM features WHERE id IN (42,46)"),
+        2
+    );
+    assert_eq!(scalar("SELECT count(*) FROM places WHERE id=46"), 0);
+    assert_eq!(
+        scalar("SELECT count(*) FROM sqlite_schema WHERE name='raw_tags'"),
+        0
+    );
     assert_eq!(
         scalar("SELECT count(*) FROM metadata WHERE key='compression_dictionary'"),
         0
@@ -145,7 +219,7 @@ fn sqlite_export_preserves_identity_unnamed_places_and_categories() {
     );
     assert_eq!(
         scalar(
-            "SELECT count(*) FROM places WHERE id=40 AND category='bakery' AND name IS NULL AND osm_version=7"
+            "SELECT count(*) FROM places JOIN features USING(id) WHERE id=40 AND category='bakery' AND name IS NULL AND osm_version=7"
         ),
         1
     );
@@ -157,13 +231,7 @@ fn sqlite_export_preserves_identity_unnamed_places_and_categories() {
         scalar("SELECT place_id FROM search_names WHERE key='кафе'"),
         40
     );
-    let bytes: Vec<u8> = db
-        .query_row("SELECT tags FROM places WHERE id=40", [], |row| row.get(0))
-        .unwrap();
-    assert_eq!(
-        serde_json::from_slice::<Value>(&bytes).unwrap()["custom:tag"],
-        "keep me"
-    );
+    assert_eq!(raw_tags(&db, 40)["custom:tag"], "keep me");
 }
 
 #[test]

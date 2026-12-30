@@ -25,7 +25,7 @@ struct Args {
     /// Region identifier for SQLite, defaults to the input name without .osm.pbf.
     #[arg(long)]
     region_id: Option<String>,
-    /// Include non-catalog features and unclassified tags in a metadata-only JSONL export.
+    /// Include non-catalog features in JSONL. SQLite always includes them.
     #[arg(long, conflicts_with = "region_id")]
     all_features: bool,
 }
@@ -66,18 +66,15 @@ fn write_jsonl(input: &Path, out: &mut impl Write, all_features: bool) -> Result
         Ok(())
     };
     if all_features {
-        scan(input, |element| {
-            if let Some(item) = Candidate::read(&element, Scope::AllFeatures)? {
-                write(ExportRow {
-                    source: item.feature.id.osm(),
-                    osm_version: item.feature.osm_version,
-                    geometry_type: Some(item.feature.geometry_type),
-                    position: node_position(&element).map(|(_, position)| position),
-                    categories: &item.categories,
-                    tags: &item.feature.tags,
-                })?;
-            }
-            Ok(())
+        import_features(input, |item, position| {
+            write(ExportRow {
+                source: item.feature.id.osm(),
+                osm_version: item.feature.osm_version,
+                geometry_type: Some(item.feature.geometry_type),
+                position,
+                categories: &item.categories,
+                tags: &item.feature.tags,
+            })
         })?;
     } else {
         import(input, |feature, place| {
@@ -91,6 +88,19 @@ fn write_jsonl(input: &Path, out: &mut impl Write, all_features: bool) -> Result
             })
         })?;
     }
+    Ok(())
+}
+
+fn import_features(
+    input: &Path,
+    mut emit: impl FnMut(&Candidate, Option<Position>) -> Result<()>,
+) -> Result<()> {
+    scan(input, |element| {
+        if let Some(item) = Candidate::read(&element, Scope::AllFeatures)? {
+            emit(&item, node_position(&element).map(|(_, position)| position))?;
+        }
+        Ok(())
+    })?;
     Ok(())
 }
 
