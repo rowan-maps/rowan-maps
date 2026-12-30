@@ -8,7 +8,19 @@ curl -fL https://download.bbbike.org/osm/bbbike/SanktPetersburg/SanktPetersburg.
 cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pbf --output data/features.sqlite --region-id ru-saint-petersburg
 ```
 
-The subcommand selects the output format regardless of the filename. Use `basemap` for PMTiles, `features` for SQLite and `export` for JSON Lines. `features --region-id` defaults to the input filename without `.osm.pbf`.
+The subcommand selects the output format regardless of the filename. Use `basemap` and `places` for PMTiles, `features` for SQLite and `export` for JSON Lines. `features --region-id` defaults to the input filename without `.osm.pbf`.
+
+## Place tiles
+
+```sh
+cargo run --locked --release -p map-compiler -- places --input data/features.sqlite --output data/places.pmtiles
+```
+
+`places` reads a Rowan v2 catalog without reopening the PBF or invoking Tilemaker. The PMTiles archive carries the database's `region_id` and `build_id`. Its single `places` layer uses the packed Rowan feature ID directly as the MVT ID. Each point has a primary `category`, a numeric `rank`, and optional `name` and `name_<locale>` labels. Additional categories and full tags remain in SQLite.
+
+`rank` is the suggested display zoom (12–18), independent of classification priority. For example, cafés have rank 15 and benches 18. Source tiles start no earlier than z12 and include points two zoom levels before their suggested zoom where possible. The highest source zoom always contains all displayable places. The client can overzoom and adjust visibility by profile.
+
+`--max-zoom` accepts 14 (default), 15 or 16. Higher values spread points across smaller tiles at the cost of a larger archive. If there are no displayable places, the command fails without replacing the destination because PMTiles v3 requires a nonempty directory.
 
 ## Vector basemap
 

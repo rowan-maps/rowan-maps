@@ -4,6 +4,7 @@ mod geometry;
 mod import;
 mod jsonl;
 mod ocean;
+mod places;
 mod sqlite;
 
 use anyhow::{Context, Result, ensure};
@@ -19,6 +20,14 @@ use std::{
     about = "Compile offline map data from an OpenStreetMap PBF snapshot"
 )]
 enum Command {
+    /// Build vector point tiles from a Rowan features database.
+    Places {
+        #[command(flatten)]
+        files: Files,
+        /// Highest source zoom; clients can overzoom beyond this level.
+        #[arg(long, default_value_t = 14, value_parser = clap::value_parser!(u8).range(14..=16))]
+        max_zoom: u8,
+    },
     /// Build a PMTiles vector basemap using Tilemaker.
     Basemap {
         #[command(flatten)]
@@ -55,7 +64,7 @@ enum Command {
 
 #[derive(Args)]
 struct Files {
-    /// Source OSM PBF snapshot.
+    /// Source OSM PBF snapshot, or features.sqlite for places.
     #[arg(long)]
     input: PathBuf,
     /// Destination file, replaced only on success.
@@ -67,7 +76,7 @@ fn main() -> Result<()> {
     let command = Command::parse();
     // Tilemaker requires a nonexistent destination with a .pmtiles suffix.
     let (files, filename) = match &command {
-        Command::Basemap { files, .. } => (files, "result.pmtiles"),
+        Command::Basemap { files, .. } | Command::Places { files, .. } => (files, "result.pmtiles"),
         Command::Features { files, .. } => (files, "result.sqlite"),
         Command::Export { files, .. } => (files, "result.jsonl"),
     };
@@ -81,6 +90,7 @@ fn main() -> Result<()> {
     let dir = tempfile::tempdir_in(output.parent().unwrap_or(Path::new(".")))?;
     let temp = dir.path().join(filename);
     match &command {
+        Command::Places { max_zoom, .. } => places::write(input, &temp, *max_zoom)?,
         Command::Basemap {
             tilemaker,
             ocean,

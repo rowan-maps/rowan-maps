@@ -142,15 +142,18 @@ fn is_search_name(key: &str) -> bool {
     ) {
         return true;
     }
-    // Include language/script/region variants, but not name:signed or name:etymology.
-    let Some(locale) = key.strip_prefix("name:") else {
-        return false;
-    };
+    name_locale(key).is_some()
+}
+
+// Include language/script/region variants, but not name:signed or name:etymology.
+pub(crate) fn name_locale(key: &str) -> Option<&str> {
+    let locale = key.strip_prefix("name:")?;
     let mut parts = locale.split('-');
     let language = parts.next().unwrap();
-    (2..=3).contains(&language.len())
+    ((2..=3).contains(&language.len())
         && language.bytes().all(|c| c.is_ascii_lowercase())
-        && parts.all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric()))
+        && parts.all(|s| !s.is_empty() && s.bytes().all(|c| c.is_ascii_alphanumeric())))
+    .then_some(locale)
 }
 
 #[cfg(test)]
