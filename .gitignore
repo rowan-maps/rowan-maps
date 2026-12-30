@@ -7,5 +7,6 @@ build/
 local.properties
 node_modules/
 data/
+.rowan-cache/
 __pycache__/
 /target/
