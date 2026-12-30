@@ -3,41 +3,7 @@ mod compression;
 use anyhow::{Context, Result, ensure};
 use rowan_features::{Category, Feature, GeometryType, Place, Position, search_key};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    path::Path,
-};
-
-pub(crate) type Tags = BTreeMap<String, String>;
-
-pub(crate) fn tag_decoder(db: &Connection) -> Result<impl FnMut(i32, &[u8]) -> Result<Tags>> {
-    let dictionary: Option<Vec<u8>> = db
-        .query_row(
-            "SELECT value FROM metadata WHERE key='compression_dictionary'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let mut decoder = dictionary
-        .as_deref()
-        .map(zstd::bulk::Decompressor::with_dictionary)
-        .transpose()?;
-    Ok(move |codec, raw: &[u8]| {
-        let decoded;
-        let tags = match codec {
-            0 => raw,
-            1 => {
-                decoded = decoder
-                    .as_mut()
-                    .context("missing compression dictionary")?
-                    .decompress(raw, 32 * 1024 * 1024)?;
-                &decoded
-            }
-            _ => anyhow::bail!("unsupported tag codec {codec}"),
-        };
-        Ok(serde_json::from_slice(tags)?)
-    })
-}
+use std::{collections::BTreeSet, path::Path};
 
 pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     let mut db = Connection::open(output)?;

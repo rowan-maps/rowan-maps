@@ -797,6 +797,7 @@ dependencies = [
  "osmpbf",
  "pmtiles",
  "rowan-features",
+ "rowan-region",
  "rusqlite",
  "rustix 1.1.7",
  "serde",
@@ -1100,6 +1101,19 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "unicode-normalization",
+]
+
+[[package]]
+name = "rowan-region"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "pmtiles",
+ "rowan-features",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "zstd",
 ]
 
 [[package]]

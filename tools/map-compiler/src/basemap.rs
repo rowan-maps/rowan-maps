@@ -121,7 +121,7 @@ pub fn write(
 }
 
 fn validate(path: &Path, coastal: bool) -> Result<()> {
-    let (_, metadata) = crate::validate::open_archive(path)?;
+    let (_, metadata) = rowan_region::format::open_archive(path)?;
     validate_metadata(&metadata, coastal)
 }
 

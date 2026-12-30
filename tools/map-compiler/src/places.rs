@@ -1,12 +1,9 @@
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use fast_mvt::{MvtGeometry, MvtLayerBuilder, MvtValueRef};
 use pmtiles::{PmTilesWriter, TileCoord, TileId, TileType};
 use rowan_features::{Category, FeatureId};
+use rowan_region::format::{TagDecoder, Tags, catalog_ids, category as parse_category};
 use rusqlite::{Connection, OpenFlags};
-use serde::{
-    Deserialize,
-    de::value::{Error as DecodeError, StrDeserializer},
-};
 use serde_json::json;
 use std::{f64::consts::PI, fs::File, io::BufWriter, path::Path};
 
@@ -61,7 +58,7 @@ impl Point {
     }
 }
 
-fn labels(tags: crate::sqlite::Tags, name: Option<String>) -> Vec<(String, String)> {
+fn labels(tags: Tags, name: Option<String>) -> Vec<(String, String)> {
     let mut labels = Vec::new();
     for (key, value) in tags {
         if let Some(locale) = crate::sqlite::name_locale(&key)
@@ -78,7 +75,7 @@ fn labels(tags: crate::sqlite::Tags, name: Option<String>) -> Vec<(String, Strin
 }
 
 pub(crate) fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
-    let mut decode = crate::sqlite::tag_decoder(db)?;
+    let mut decoder = TagDecoder::new(db)?;
     let mut query = db.prepare(
         "SELECT p.id,p.lon_e7,p.lat_e7,p.category,p.name,t.codec,t.tags
          FROM places p LEFT JOIN features f ON f.id=p.id
@@ -90,7 +87,7 @@ pub(crate) fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
     while let Some(row) = rows.next()? {
         let id = FeatureId::from_raw(row.get(0)?).context("invalid place ID")?;
         let category: String = row.get(3)?;
-        let kind = Category::deserialize(StrDeserializer::<DecodeError>::new(&category))?;
+        let kind = parse_category(&category)?;
         let Some(rank) = rank(kind) else { continue };
         let lon = row.get::<_, i32>(1)? as f64 / 1e7;
         let lat = row.get::<_, i32>(2)? as f64 / 1e7;
@@ -100,7 +97,7 @@ pub(crate) fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
             bounds[2].max(lon),
             bounds[3].max(lat),
         ];
-        let tags = decode(row.get(5)?, row.get_ref(6)?.as_blob()?)?;
+        let tags = decoder.decode(row.get(5)?, row.get_ref(6)?.as_blob()?)?;
         points.push(Point {
             id,
             category,
@@ -111,26 +108,6 @@ pub(crate) fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
         });
     }
     Ok((points, bounds))
-}
-
-pub(crate) fn catalog_ids(tx: &Connection) -> Result<(String, String)> {
-    let pragma = |key| tx.pragma_query_value(None, key, |r| r.get::<_, i32>(0));
-    ensure!(
-        pragma("application_id")? == 0x52574E50 && pragma("user_version")? == 2,
-        "expected Rowan features.sqlite v2"
-    );
-    let metadata = |key: &str| {
-        tx.query_row("SELECT value FROM metadata WHERE key=?", [key], |r| {
-            r.get::<_, String>(0)
-        })
-    };
-    let version: i64 = tx.query_row(
-        "SELECT value FROM metadata WHERE key='classification_version'",
-        [],
-        |row| row.get(0),
-    )?;
-    ensure!(version == 2, "unsupported classification version {version}");
-    Ok((metadata("region_id")?, metadata("build_id")?))
 }
 
 pub fn write(input: &Path, output: &Path, max_zoom: u8) -> Result<()> {

@@ -1,20 +1,19 @@
 use crate::{BaseOptions, Files, places, sqlite, validate};
 use anyhow::{Context, Result, ensure};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
-use serde_json::{Value, json};
+use rowan_region::{
+    Region,
+    format::{
+        ARTIFACTS, Artifact, BASEMAP, FEATURES, FORMAT_VERSION, MANIFEST, Manifest, PLACES,
+        catalog_ids, catalog_versions,
+    },
+};
+use rusqlite::{Connection, OpenFlags};
 use sha2::{Digest, Sha256};
 use std::{
     fs::{self, File},
     io,
     path::Path,
 };
-
-const BASEMAP: &str = "basemap.pmtiles";
-const PLACES: &str = "places.pmtiles";
-const FEATURES: &str = "features.sqlite";
-const MANIFEST: &str = "manifest.json";
-const FORMAT_VERSION: u32 = 1;
-const ARTIFACTS: [&str; 3] = [BASEMAP, PLACES, FEATURES];
 
 pub fn build(files: &Files, base: &BaseOptions, max_zoom: u8, region: &str) -> Result<()> {
     let output = &files.output;
@@ -34,8 +33,7 @@ pub fn build(files: &Files, base: &BaseOptions, max_zoom: u8, region: &str) -> R
     sqlite::write(&files.input, &features, region)?;
     places::write(&features, &staged.join(PLACES), max_zoom)?;
     validate_files(&staged)?;
-    let mut manifest = metadata(&staged)?;
-    manifest["files"] = fingerprints(&staged)?;
+    let manifest = manifest(&staged)?;
     fs::write(staged.join(MANIFEST), serde_json::to_vec_pretty(&manifest)?)?;
     for name in [BASEMAP, PLACES, FEATURES, MANIFEST] {
         File::options()
@@ -78,88 +76,53 @@ fn validate_files(dir: &Path) -> Result<()> {
     validate::region(&dir.join(BASEMAP), &dir.join(PLACES), &dir.join(FEATURES))
 }
 
-fn fingerprint(path: &Path) -> Result<Value> {
+fn fingerprint(path: &Path) -> Result<Artifact> {
     let mut file = File::open(path)?;
     let mut hash = Sha256::new();
     let size = io::copy(&mut file, &mut hash)?;
-    Ok(json!({"size_bytes":size,"sha256":format!("{:x}",hash.finalize())}))
+    Ok(Artifact {
+        size_bytes: size,
+        sha256: format!("{:x}", hash.finalize()),
+    })
 }
 
-fn fingerprints(dir: &Path) -> Result<Value> {
-    let mut files = json!({});
-    for name in ARTIFACTS {
-        files[name] = fingerprint(&dir.join(name)).with_context(|| format!("reading {name}"))?;
-    }
-    Ok(files)
-}
-
-fn metadata(dir: &Path) -> Result<Value> {
+fn manifest(dir: &Path) -> Result<Manifest> {
     let db = Connection::open_with_flags(dir.join(FEATURES), OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let (region, build) = places::catalog_ids(&db)?;
-    let compiler: String = db.query_row(
-        "SELECT value FROM metadata WHERE key='compiler_version'",
-        [],
-        |row| row.get(0),
-    )?;
-    let timestamp: Option<i64> = db
-        .query_row(
-            "SELECT value FROM metadata WHERE key='osm_timestamp'",
-            [],
-            |row| row.get(0),
-        )
-        .optional()?;
+    let (region_id, build_id) = catalog_ids(&db)?;
+    let (compiler_version, osm_timestamp) = catalog_versions(&db)?;
     let archive = pmtiles::PmTilesReader::new_with_path(dir.join(BASEMAP))?;
     let h = archive.get_header();
-    let mut result = json!({
-        "format_version":FORMAT_VERSION,
-        "region_id":region,
-        "build_id":build,
-        "compiler_version":compiler,
-        "bounds":[h.min_longitude,h.min_latitude,h.max_longitude,h.max_latitude],
-    });
-    if let Some(timestamp) = timestamp {
-        result["osm_timestamp"] = json!(timestamp);
+    let mut files = std::collections::BTreeMap::new();
+    for name in ARTIFACTS {
+        files.insert(
+            name.to_owned(),
+            fingerprint(&dir.join(name)).with_context(|| format!("reading {name}"))?,
+        );
     }
-    Ok(result)
+    Ok(Manifest {
+        format_version: FORMAT_VERSION,
+        region_id,
+        build_id,
+        compiler_version,
+        osm_timestamp,
+        bounds: [
+            h.min_longitude,
+            h.min_latitude,
+            h.max_longitude,
+            h.max_latitude,
+        ],
+        files,
+    })
 }
 
 pub fn check(dir: &Path) -> Result<()> {
-    for name in ARTIFACTS.into_iter().chain([MANIFEST]) {
-        let path = dir.join(name);
-        let info = path
-            .symlink_metadata()
-            .with_context(|| format!("reading {}", path.display()))?;
-        ensure!(info.is_file(), "{name} must be a regular file");
-    }
-    let path = dir.join(MANIFEST);
-    let declared: Value = serde_json::from_slice(
-        &fs::read(&path).with_context(|| format!("reading {}", path.display()))?,
-    )
-    .context("invalid manifest.json")?;
-    ensure!(
-        declared["format_version"] == FORMAT_VERSION,
-        "unsupported manifest format_version"
-    );
-    let files = fingerprints(dir)?;
+    let region = Region::open(dir)?;
     for name in ARTIFACTS {
         ensure!(
-            declared["files"][name] == files[name],
+            region.manifest().files[name] == fingerprint(&dir.join(name))?,
             "size or SHA-256 mismatch for {name}"
         );
     }
-    ensure!(declared["files"] == files, "unexpected file in manifest");
-    let actual = metadata(dir)?;
-    for key in [
-        "region_id",
-        "build_id",
-        "bounds",
-        "compiler_version",
-        "osm_timestamp",
-    ] {
-        ensure!(
-            declared.get(key) == actual.get(key),
-            "manifest {key} mismatch"
-        );
-    }
+    drop(region);
     validate_files(dir)
 }

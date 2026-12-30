@@ -1,20 +1,18 @@
 use crate::{basemap, places};
 use anyhow::{Context, Result, bail, ensure};
 use fast_mvt::{MvtFeatureRef, MvtGeometry, MvtReaderRef, MvtValueRef};
-use pmtiles::{PmTilesReader, TileCoord, TileType};
+use pmtiles::{PmTilesReader, TileCoord};
 use rowan_features::{FeatureId, OsmId, OsmType};
+use rowan_region::format::{TagDecoder, catalog_ids, open_archive};
 use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
-use std::{
-    fs::{self, File},
-    path::Path,
-};
+use std::{fs::File, path::Path};
 
 pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
     let mut db = Connection::open_with_flags(features, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("opening {}", features.display()))?;
     let tx = db.transaction()?;
-    let (region, build) = places::catalog_ids(&tx)?;
+    let (region, build) = catalog_ids(&tx)?;
     let integrity: String = tx.query_row("PRAGMA integrity_check", [], |row| row.get(0))?;
     ensure!(integrity == "ok", "SQLite integrity check: {integrity}");
     ensure!(
@@ -22,6 +20,10 @@ pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
         "broken SQLite foreign key"
     );
     check_tags(&tx)?;
+    let mut extra = tx.prepare("SELECT DISTINCT category FROM extra_categories")?;
+    for name in extra.query_map([], |row| row.get::<_, String>(0))? {
+        rowan_region::format::category(&name?)?;
+    }
     let mut ids = Vec::new();
     let mut query = tx.prepare("SELECT id FROM features ORDER BY id")?;
     for row in query.query_map([], |row| row.get::<_, i64>(0))? {
@@ -43,35 +45,16 @@ pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
 }
 
 fn check_tags(db: &Connection) -> Result<()> {
-    let mut decode = crate::sqlite::tag_decoder(db)?;
+    let mut decoder = TagDecoder::new(db)?;
     let mut query = db.prepare("SELECT id,codec,tags FROM tag_sets")?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let id: i64 = row.get(0)?;
-        decode(row.get(1)?, row.get_ref(2)?.as_blob()?)
+        decoder
+            .decode(row.get(1)?, row.get_ref(2)?.as_blob()?)
             .with_context(|| format!("reading tag set {id}"))?;
     }
     Ok(())
-}
-
-pub(crate) fn open_archive(path: &Path) -> Result<(PmTilesReader<File>, Value)> {
-    let archive = PmTilesReader::new_with_path(path)?;
-    let header = archive.get_header();
-    ensure!(
-        header.spec_version() == 3 && header.tile_type == TileType::Mvt,
-        "expected PMTiles v3 with MVT tiles"
-    );
-    let size = fs::metadata(path)?.len();
-    ensure!(
-        header.data_length() > 0
-            && header
-                .data_offset()
-                .checked_add(header.data_length())
-                .is_some_and(|end| end <= size),
-        "empty or truncated tile data"
-    );
-    let metadata = serde_json::from_str(&archive.get_metadata()?)?;
-    Ok((archive, metadata))
 }
 
 fn scan(
