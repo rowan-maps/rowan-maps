@@ -1,4 +1,3 @@
-mod classify;
 mod geometry;
 mod sqlite;
 
@@ -6,7 +5,9 @@ use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use geometry::{Nodes, Ways, area_position, in_bounds};
 use osmpbf::{BlobDecode, BlobReader, Element, HeaderBBox, RelMemberType};
-use rowan_places::{Category, OsmId, OsmType, Place, Position};
+use rowan_features::{
+    Category, Feature, FeatureId, GeometryType, OsmId, OsmType, Place, Position, classify,
+};
 use std::{
     collections::BTreeMap,
     io::{BufWriter, Write},
@@ -27,43 +28,62 @@ struct Args {
 }
 
 struct Candidate {
-    source: OsmId,
-    version: Option<u32>,
+    feature: Feature,
     categories: Vec<Category>,
-    tags: BTreeMap<String, String>,
 }
 
 impl Candidate {
     fn new<'a>(
         osm_type: OsmType,
+        geometry_type: GeometryType,
         id: i64,
         version: Option<i32>,
         tags: impl Iterator<Item = (&'a str, &'a str)> + Clone,
-    ) -> Option<Self> {
-        let categories = classify::classify(tags.clone());
+    ) -> Result<Option<Self>> {
+        let categories = classify(tags.clone());
         if categories.is_empty() || id <= 0 {
-            return None;
+            return Ok(None);
         }
-        Some(Self {
-            source: OsmId {
-                osm_type,
-                osm_id: id as u64,
+        let source = OsmId {
+            osm_type,
+            osm_id: id as u64,
+        };
+        Ok(Some(Self {
+            feature: Feature {
+                id: FeatureId::from_osm(source)
+                    .with_context(|| format!("OSM ID outside the supported range: {source:?}"))?,
+                osm_version: version.filter(|&v| v > 0).map(|v| v as u32),
+                geometry_type,
+                tags: tags.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
             },
-            version: version.filter(|&v| v > 0).map(|v| v as u32),
             categories,
-            tags: tags.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
-        })
+        }))
     }
 
-    fn at(self, position: Position) -> Place {
-        Place {
-            source: self.source,
-            osm_version: self.version,
+    fn emit(
+        self,
+        position: Position,
+        emit: &mut impl FnMut(&Feature, &Place) -> Result<()>,
+    ) -> Result<()> {
+        let place = Place {
+            feature_id: self.feature.id,
             position,
             categories: self.categories,
-            tags: self.tags,
-        }
+        };
+        emit(&self.feature, &place)
     }
+}
+
+// Keep the debug JSONL format independent of the in-memory model.
+#[derive(serde::Serialize)]
+struct PlaceRow<'a> {
+    #[serde(flatten)]
+    source: OsmId,
+    osm_version: Option<u32>,
+    #[serde(flatten)]
+    position: Position,
+    categories: &'a [Category],
+    tags: &'a BTreeMap<String, String>,
 }
 
 struct Area {
@@ -115,7 +135,10 @@ fn scan(
     Ok((bounds, timestamp))
 }
 
-fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Option<i64>> {
+fn import(
+    input: &Path,
+    mut emit: impl FnMut(&Feature, &Place) -> Result<()>,
+) -> Result<Option<i64>> {
     // Scan dependencies in reverse order so we only retain nodes needed for POI geometry.
     let mut areas = Vec::new();
     let mut ways = Ways::new();
@@ -131,7 +154,13 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
         {
             return Ok(());
         }
-        let Some(place) = Candidate::new(OsmType::Relation, r.id(), r.info().version(), r.tags())
+        let Some(place) = Candidate::new(
+            OsmType::Relation,
+            GeometryType::Area,
+            r.id(),
+            r.info().version(),
+            r.tags(),
+        )?
         else {
             return Ok(());
         };
@@ -166,7 +195,13 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
         let Element::Way(w) = element else {
             return Ok(());
         };
-        let candidate = Candidate::new(OsmType::Way, w.id(), w.info().version(), w.tags());
+        let candidate = Candidate::new(
+            OsmType::Way,
+            GeometryType::Area,
+            w.id(),
+            w.info().version(),
+            w.tags(),
+        )?;
         if candidate.is_none() && !ways.contains_key(&w.id()) {
             return Ok(());
         }
@@ -174,7 +209,7 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
         if let Some(place) = candidate
             && refs.len() >= 4
             && refs.first() == refs.last()
-            && place.tags.get("area").is_none_or(|v| v != "no")
+            && place.feature.tags.get("area").is_none_or(|v| v != "no")
         {
             areas.push(Area {
                 place,
@@ -199,7 +234,13 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
                     lon_e7: n.decimicro_lon(),
                     lat_e7: n.decimicro_lat(),
                 },
-                Candidate::new(OsmType::Node, n.id(), n.info().version(), n.tags()),
+                Candidate::new(
+                    OsmType::Node,
+                    GeometryType::Point,
+                    n.id(),
+                    n.info().version(),
+                    n.tags(),
+                )?,
             ),
             Element::DenseNode(n) => (
                 n.id(),
@@ -209,10 +250,11 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
                 },
                 Candidate::new(
                     OsmType::Node,
+                    GeometryType::Point,
                     n.id(),
                     n.info().map(|i| i.version()),
                     n.tags(),
-                ),
+                )?,
             ),
             _ => return Ok(()),
         };
@@ -224,7 +266,7 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
                 outside += 1;
                 return Ok(());
             }
-            emit(place.at(position))?;
+            place.emit(position, &mut emit)?;
             count += 1;
         }
         Ok(())
@@ -234,11 +276,11 @@ fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Opt
         match area.position(&ways, &nodes) {
             Ok(position) if !in_bounds(position, bounds.as_ref()) => outside += 1,
             Ok(position) => {
-                emit(area.place.at(position))?;
+                area.place.emit(position, &mut emit)?;
                 area_count += 1;
             }
             Err(error) => {
-                let id = area.place.source;
+                let id = area.place.feature.id.osm();
                 eprintln!("Skipping {:?}/{}: {error}", id.osm_type, id.osm_id);
                 skipped += 1;
             }
@@ -277,8 +319,15 @@ fn main() -> Result<()> {
             "--region-id requires .sqlite output"
         );
         let mut out = BufWriter::new(temp.as_file());
-        import(&args.input, |place| {
-            serde_json::to_writer(&mut out, &place)?;
+        import(&args.input, |feature, place| {
+            let row = PlaceRow {
+                source: feature.id.osm(),
+                osm_version: feature.osm_version,
+                position: place.position,
+                categories: &place.categories,
+                tags: &feature.tags,
+            };
+            serde_json::to_writer(&mut out, &row)?;
             writeln!(out)?;
             Ok(())
         })

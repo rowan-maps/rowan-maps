@@ -1,11 +1,14 @@
-use rowan_places::Category::{self, *};
+use crate::Category::{self, *};
 
-/// Classify borrowed tags before allocating strings for a retained feature.
-pub fn classify<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Category> {
+/// Accept either borrowed PBF tags or a local tag map. An empty result means
+/// the feature has no supported place category, not that it is invalid.
+pub fn classify<K: AsRef<str>, V: AsRef<str>>(
+    tags: impl IntoIterator<Item = (K, V)>,
+) -> Vec<Category> {
     let mut categories = Vec::new();
     let mut subway = false;
     for (key, value) in tags {
-        let category = match (key, value) {
+        let category = match (key.as_ref(), value.as_ref()) {
             ("station", "subway") => {
                 subway = true;
                 continue;
@@ -59,7 +62,7 @@ pub fn classify<'a>(tags: impl Iterator<Item = (&'a str, &'a str)>) -> Vec<Categ
     if subway && let Some(station) = categories.iter_mut().find(|c| **c == RailwayStation) {
         *station = SubwayStation;
     }
-    categories.sort_unstable();
+    categories.sort_unstable_by_key(|category| category.classification_priority());
     categories.dedup();
     categories
 }
@@ -70,18 +73,15 @@ mod tests {
 
     #[test]
     fn a_bank_with_an_atm_is_not_a_standalone_atm() {
-        assert_eq!(
-            classify([("amenity", "bank"), ("atm", "yes")].into_iter()),
-            [Bank]
-        );
-        assert_eq!(classify([("amenity", "atm")].into_iter()), [Atm]);
+        assert_eq!(classify([("amenity", "bank"), ("atm", "yes")]), [Bank]);
+        assert_eq!(classify([("amenity", "atm")]), [Atm]);
     }
 
     #[test]
     fn transport_qualifiers_are_order_independent() {
         let tags = [("railway", "station"), ("station", "subway")];
-        assert_eq!(classify(tags.into_iter()), [SubwayStation]);
+        assert_eq!(classify(tags), [SubwayStation]);
         assert_eq!(classify(tags.into_iter().rev()), [SubwayStation]);
-        assert!(classify([("station", "subway")].into_iter()).is_empty());
+        assert!(classify([("station", "subway")]).is_empty());
     }
 }

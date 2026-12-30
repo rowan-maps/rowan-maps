@@ -11,7 +11,8 @@ anyhow = "1"
 clap = { version = "4", features = ["derive"] }
 geo = { version = "0.34", default-features = false }
 osmpbf = "0.3.8"
-rowan-places = { path = "../../core/places" }
+rowan-features = { path = "../../core/features" }
+serde.workspace = true
 rusqlite = { version = "0.37", features = ["bundled"] }
 serde_json.workspace = true
 tempfile = "3"

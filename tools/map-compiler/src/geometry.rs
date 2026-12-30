@@ -1,6 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use geo::{Area, Contains, Coord, InteriorPoint, LineString, MultiPolygon, Polygon, Validation};
-use rowan_places::Position;
+use rowan_features::Position;
 use std::collections::HashMap;
 
 pub type Nodes = HashMap<i64, Option<Position>>;

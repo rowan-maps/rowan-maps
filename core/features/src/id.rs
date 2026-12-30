@@ -1,11 +1,11 @@
 use crate::{OsmId, OsmType};
 
-/// Shared by the SQLite primary key and MVT feature ID. Keep the integer
-/// exactly representable in JavaScript as well as in SQLite.
+/// Region-independent key for an OSM element. The two low bits encode the
+/// element type. Keep it exactly representable in JavaScript and SQLite.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
-pub struct PlaceId(i64);
+pub struct FeatureId(i64);
 
-impl PlaceId {
+impl FeatureId {
     pub fn from_osm(source: OsmId) -> Option<Self> {
         let kind = match source.osm_type {
             OsmType::Node => 0,
@@ -48,15 +48,15 @@ mod tests {
         for osm_type in [OsmType::Node, OsmType::Way, OsmType::Relation] {
             for osm_id in [1, 5_040_165_419, (1 << 51) - 1] {
                 let source = OsmId { osm_type, osm_id };
-                let value = PlaceId::from_osm(source).unwrap().raw();
-                assert_eq!(PlaceId::from_raw(value).unwrap().osm(), source);
+                let value = FeatureId::from_osm(source).unwrap().raw();
+                assert_eq!(FeatureId::from_raw(value).unwrap().osm(), source);
             }
             for osm_id in [0, 1 << 51, u64::MAX] {
-                assert!(PlaceId::from_osm(OsmId { osm_type, osm_id }).is_none());
+                assert!(FeatureId::from_osm(OsmId { osm_type, osm_id }).is_none());
             }
         }
         for value in [-1, 0, 2, 7, 1 << 53] {
-            assert!(PlaceId::from_raw(value).is_none());
+            assert!(FeatureId::from_raw(value).is_none());
         }
     }
 }
