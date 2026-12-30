@@ -1,0 +1,16 @@
+[package]
+name = "map-compiler"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+geo = { version = "0.34", default-features = false }
+osmpbf = "0.3.8"
+rowan-places = { path = "../../core/places" }
+serde_json.workspace = true
+tempfile = "3"
