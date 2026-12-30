@@ -5,7 +5,7 @@ use rowan_features::{
 #[test]
 fn primary_category_is_independent_of_tag_order() {
     let tags = [("amenity", "cafe"), ("shop", "bakery"), ("building", "yes")];
-    let expected = [Category::Bakery, Category::Cafe];
+    let expected = [Category::Bakery, Category::Cafe, Category::Building];
     assert_eq!(classify(tags), expected);
     assert_eq!(classify(tags.into_iter().rev()), expected);
     assert_eq!(expected[0].group(), CategoryGroup::Food);
@@ -44,6 +44,82 @@ fn a_line_can_exist_without_a_catalog_entry() {
         geometry_type: GeometryType::Line,
         tags: [("barrier".into(), "fence".into())].into(),
     };
-    assert!(classify(&fence.tags).is_empty());
+    let categories = classify(&fence.tags);
+    assert_eq!(categories, [Category::Fence]);
+    assert!(!categories.iter().any(|c| c.is_place()));
     assert_eq!(fence.tags["barrier"], "fence");
+}
+
+#[test]
+fn classify_infrastructure_independently_of_display_and_access() {
+    use Category::*;
+    for (key, value, category, group, place) in [
+        (
+            "amenity",
+            "bench",
+            Bench,
+            CategoryGroup::StreetFurniture,
+            true,
+        ),
+        (
+            "highway",
+            "street_lamp",
+            StreetLamp,
+            CategoryGroup::StreetFurniture,
+            false,
+        ),
+        (
+            "amenity",
+            "bicycle_parking",
+            BicycleParking,
+            CategoryGroup::Cycling,
+            true,
+        ),
+        (
+            "amenity",
+            "charging_station",
+            ChargingStation,
+            CategoryGroup::Driving,
+            true,
+        ),
+        (
+            "railway",
+            "subway_entrance",
+            SubwayEntrance,
+            CategoryGroup::Transport,
+            true,
+        ),
+        (
+            "aeroway",
+            "aerodrome",
+            Airport,
+            CategoryGroup::Transport,
+            true,
+        ),
+        (
+            "tourism",
+            "alpine_hut",
+            AlpineHut,
+            CategoryGroup::Tourism,
+            true,
+        ),
+        ("natural", "tree", Tree, CategoryGroup::Nature, false),
+        ("natural", "water", WaterBody, CategoryGroup::Nature, false),
+        (
+            "power",
+            "line",
+            PowerLine,
+            CategoryGroup::Infrastructure,
+            false,
+        ),
+    ] {
+        assert_eq!(classify([(key, value), ("access", "private")]), [category]);
+        assert_eq!(category.group(), group);
+        assert_eq!(category.is_place(), place);
+    }
+    assert!(classify([("building", "no"), ("amenity", "no")]).is_empty());
+    assert_eq!(
+        classify([("highway", "footway"), ("footway", "crossing")]),
+        [Crossing, Road]
+    );
 }

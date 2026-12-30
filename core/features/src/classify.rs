@@ -1,7 +1,7 @@
 use crate::Category::{self, *};
 
 /// Accept either borrowed PBF tags or a local tag map. An empty result means
-/// the feature has no supported place category, not that it is invalid.
+/// the feature has no supported category, not that it is invalid.
 pub fn classify<K: AsRef<str>, V: AsRef<str>>(
     tags: impl IntoIterator<Item = (K, V)>,
 ) -> Vec<Category> {
@@ -16,6 +16,8 @@ pub fn classify<K: AsRef<str>, V: AsRef<str>>(
             ("railway", "station") => RailwayStation,
             ("railway", "halt") => RailwayHalt,
             ("railway", "tram_stop") => TramStop,
+            ("railway", "subway_entrance") => SubwayEntrance,
+            ("aeroway", "aerodrome") => Airport,
             ("highway", "bus_stop") => BusStop,
             ("amenity", "bus_station") => BusStation,
             ("amenity", "ferry_terminal") => FerryTerminal,
@@ -55,6 +57,50 @@ pub fn classify<K: AsRef<str>, V: AsRef<str>>(
             ("amenity", "bank") => Bank,
             ("amenity", "atm") => Atm,
             ("amenity", "toilets") => Toilets,
+            ("amenity", "bench") => Bench,
+            ("amenity", "waste_basket") => WasteBasket,
+            ("leisure", "picnic_table") => PicnicTable,
+            ("highway", "street_lamp") => StreetLamp,
+            ("highway", "crossing") | ("footway" | "cycleway", "crossing") => Crossing,
+            ("barrier", "bollard") => Bollard,
+            ("barrier", "gate") => Gate,
+            ("barrier", "lift_gate") => LiftGate,
+            ("barrier", "cycle_barrier") => CycleBarrier,
+            ("barrier", "fence") => Fence,
+            ("power", "pole") => PowerPole,
+            ("power", "line" | "minor_line") => PowerLine,
+            ("man_made", "utility_pole") => UtilityPole,
+            ("emergency", "fire_hydrant") => FireHydrant,
+            ("amenity", "drinking_water") => DrinkingWater,
+            ("amenity", "shelter") => Shelter,
+            ("amenity", "bicycle_parking") => BicycleParking,
+            ("amenity", "bicycle_rental") => BicycleRental,
+            ("amenity", "bicycle_repair_station") => BicycleRepairStation,
+            ("shop", "bicycle") => BicycleShop,
+            ("amenity", "fuel") => Fuel,
+            ("amenity", "charging_station") => ChargingStation,
+            ("amenity", "parking") => Parking,
+            ("amenity", "parking_entrance") => ParkingEntrance,
+            ("amenity", "car_wash") => CarWash,
+            ("shop", "car_repair") => CarRepair,
+            ("natural", "spring") => Spring,
+            ("tourism", "camp_site") => CampSite,
+            ("tourism", "picnic_site") => PicnicSite,
+            ("tourism", "alpine_hut") => AlpineHut,
+            ("natural", "tree") => Tree,
+            ("natural", "water")
+            | ("waterway", "riverbank")
+            | ("landuse", "reservoir" | "basin") => WaterBody,
+            ("waterway", "river" | "canal" | "stream" | "ditch" | "drain") => Waterway,
+            ("building", value) if !matches!(value, "" | "no") => Building,
+            (
+                "highway" | "area:highway",
+                "motorway" | "trunk" | "primary" | "secondary" | "tertiary" | "motorway_link"
+                | "trunk_link" | "primary_link" | "secondary_link" | "tertiary_link"
+                | "unclassified" | "residential" | "living_street" | "service" | "road"
+                | "pedestrian" | "track" | "footway" | "path" | "steps" | "cycleway" | "bridleway"
+                | "corridor" | "raceway",
+            ) => Road,
             _ => continue,
         };
         categories.push(category);

@@ -45,7 +45,8 @@ pub struct Position {
 
 /// Geometry of the source feature, not the shape of its marker on the map.
 /// An OSM way can be a line or an area.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum GeometryType {
     Point,
     Line,

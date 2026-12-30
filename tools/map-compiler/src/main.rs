@@ -1,13 +1,13 @@
+mod features;
 mod geometry;
 mod sqlite;
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
+use features::{Candidate, Scope, node_position};
 use geometry::{Nodes, Ways, area_position, in_bounds};
 use osmpbf::{BlobDecode, BlobReader, Element, HeaderBBox, RelMemberType};
-use rowan_features::{
-    Category, Feature, FeatureId, GeometryType, OsmId, OsmType, Place, Position, classify,
-};
+use rowan_features::{Category, Feature, GeometryType, OsmId, Place, Position};
 use std::{
     collections::BTreeMap,
     io::{BufWriter, Write},
@@ -15,7 +15,7 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(about = "Extract places from a current OSM PBF snapshot")]
+#[command(about = "Extract places or feature metadata from a current OSM PBF snapshot")]
 struct Args {
     #[arg(long)]
     input: PathBuf,
@@ -25,41 +25,12 @@ struct Args {
     /// Region identifier for SQLite, defaults to the input name without .osm.pbf.
     #[arg(long)]
     region_id: Option<String>,
-}
-
-struct Candidate {
-    feature: Feature,
-    categories: Vec<Category>,
+    /// Include non-catalog features and unclassified tags in a metadata-only JSONL export.
+    #[arg(long, conflicts_with = "region_id")]
+    all_features: bool,
 }
 
 impl Candidate {
-    fn new<'a>(
-        osm_type: OsmType,
-        geometry_type: GeometryType,
-        id: i64,
-        version: Option<i32>,
-        tags: impl Iterator<Item = (&'a str, &'a str)> + Clone,
-    ) -> Result<Option<Self>> {
-        let categories = classify(tags.clone());
-        if categories.is_empty() || id <= 0 {
-            return Ok(None);
-        }
-        let source = OsmId {
-            osm_type,
-            osm_id: id as u64,
-        };
-        Ok(Some(Self {
-            feature: Feature {
-                id: FeatureId::from_osm(source)
-                    .with_context(|| format!("OSM ID outside the supported range: {source:?}"))?,
-                osm_version: version.filter(|&v| v > 0).map(|v| v as u32),
-                geometry_type,
-                tags: tags.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
-            },
-            categories,
-        }))
-    }
-
     fn emit(
         self,
         position: Position,
@@ -76,14 +47,51 @@ impl Candidate {
 
 // Keep the debug JSONL format independent of the in-memory model.
 #[derive(serde::Serialize)]
-struct PlaceRow<'a> {
+struct ExportRow<'a> {
     #[serde(flatten)]
     source: OsmId,
     osm_version: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    geometry_type: Option<GeometryType>,
     #[serde(flatten)]
-    position: Position,
+    position: Option<Position>,
     categories: &'a [Category],
     tags: &'a BTreeMap<String, String>,
+}
+
+fn write_jsonl(input: &Path, out: &mut impl Write, all_features: bool) -> Result<()> {
+    let mut write = |row: ExportRow<'_>| -> Result<()> {
+        serde_json::to_writer(&mut *out, &row)?;
+        writeln!(out)?;
+        Ok(())
+    };
+    if all_features {
+        scan(input, |element| {
+            if let Some(item) = Candidate::read(&element, Scope::AllFeatures)? {
+                write(ExportRow {
+                    source: item.feature.id.osm(),
+                    osm_version: item.feature.osm_version,
+                    geometry_type: Some(item.feature.geometry_type),
+                    position: node_position(&element).map(|(_, position)| position),
+                    categories: &item.categories,
+                    tags: &item.feature.tags,
+                })?;
+            }
+            Ok(())
+        })?;
+    } else {
+        import(input, |feature, place| {
+            write(ExportRow {
+                source: feature.id.osm(),
+                osm_version: feature.osm_version,
+                geometry_type: None,
+                position: Some(place.position),
+                categories: &place.categories,
+                tags: &feature.tags,
+            })
+        })?;
+    }
+    Ok(())
 }
 
 struct Area {
@@ -145,23 +153,10 @@ fn import(
     let mut skipped = 0;
     let mut outside = 0;
     let (bounds, timestamp) = scan(input, |element| {
-        let Element::Relation(r) = element else {
+        let Element::Relation(ref r) = element else {
             return Ok(());
         };
-        if !r
-            .tags()
-            .any(|(k, v)| k == "type" && matches!(v, "multipolygon" | "boundary"))
-        {
-            return Ok(());
-        }
-        let Some(place) = Candidate::new(
-            OsmType::Relation,
-            GeometryType::Area,
-            r.id(),
-            r.info().version(),
-            r.tags(),
-        )?
-        else {
+        let Some(place) = Candidate::read(&element, Scope::Places)? else {
             return Ok(());
         };
         let mut area = Area {
@@ -192,24 +187,11 @@ fn import(
     })?;
     let mut nodes = Nodes::new();
     scan(input, |element| {
-        let Element::Way(w) = element else {
+        let Element::Way(ref w) = element else {
             return Ok(());
         };
-        let candidate = Candidate::new(
-            OsmType::Way,
-            GeometryType::Area,
-            w.id(),
-            w.info().version(),
-            w.tags(),
-        )?;
-        if candidate.is_none() && !ways.contains_key(&w.id()) {
-            return Ok(());
-        }
-        let refs: Vec<_> = w.refs().collect();
-        if let Some(place) = candidate
-            && refs.len() >= 4
-            && refs.first() == refs.last()
-            && place.feature.tags.get("area").is_none_or(|v| v != "no")
+        if let Some(place) = Candidate::read(&element, Scope::Places)?
+            && place.feature.geometry_type == GeometryType::Area
         {
             areas.push(Area {
                 place,
@@ -219,6 +201,7 @@ fn import(
         } else if !ways.contains_key(&w.id()) {
             return Ok(());
         }
+        let refs: Vec<_> = w.refs().collect();
         for &id in &refs {
             nodes.entry(id).or_default();
         }
@@ -227,41 +210,13 @@ fn import(
     })?;
     let mut count = 0;
     scan(input, |element| {
-        let (id, position, place) = match element {
-            Element::Node(n) => (
-                n.id(),
-                Position {
-                    lon_e7: n.decimicro_lon(),
-                    lat_e7: n.decimicro_lat(),
-                },
-                Candidate::new(
-                    OsmType::Node,
-                    GeometryType::Point,
-                    n.id(),
-                    n.info().version(),
-                    n.tags(),
-                )?,
-            ),
-            Element::DenseNode(n) => (
-                n.id(),
-                Position {
-                    lon_e7: n.decimicro_lon(),
-                    lat_e7: n.decimicro_lat(),
-                },
-                Candidate::new(
-                    OsmType::Node,
-                    GeometryType::Point,
-                    n.id(),
-                    n.info().map(|i| i.version()),
-                    n.tags(),
-                )?,
-            ),
-            _ => return Ok(()),
+        let Some((id, position)) = node_position(&element) else {
+            return Ok(());
         };
         if let Some(slot) = nodes.get_mut(&id) {
             *slot = Some(position);
         }
-        if let Some(place) = place {
+        if let Some(place) = Candidate::read(&element, Scope::Places)? {
             if !in_bounds(position, bounds.as_ref()) {
                 outside += 1;
                 return Ok(());
@@ -301,6 +256,10 @@ fn main() -> Result<()> {
         );
     }
     let temp = tempfile::NamedTempFile::new_in(args.output.parent().unwrap_or(Path::new(".")))?;
+    ensure!(
+        !args.all_features || args.output.extension().is_some_and(|ext| ext == "jsonl"),
+        "--all-features requires .jsonl output"
+    );
     if args.output.extension().is_some_and(|ext| ext == "sqlite") {
         let region = args
             .region_id
@@ -319,19 +278,8 @@ fn main() -> Result<()> {
             "--region-id requires .sqlite output"
         );
         let mut out = BufWriter::new(temp.as_file());
-        import(&args.input, |feature, place| {
-            let row = PlaceRow {
-                source: feature.id.osm(),
-                osm_version: feature.osm_version,
-                position: place.position,
-                categories: &place.categories,
-                tags: &feature.tags,
-            };
-            serde_json::to_writer(&mut out, &row)?;
-            writeln!(out)?;
-            Ok(())
-        })
-        .with_context(|| format!("reading {}", args.input.display()))?;
+        write_jsonl(&args.input, &mut out, args.all_features)
+            .with_context(|| format!("reading {}", args.input.display()))?;
         out.flush()?;
     }
     temp.as_file().sync_all()?;
