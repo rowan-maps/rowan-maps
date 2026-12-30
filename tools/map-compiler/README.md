@@ -5,22 +5,23 @@ The compiler extracts feature metadata and a searchable place catalog from a cur
 ```sh
 mkdir -p data
 curl -fL https://download.bbbike.org/osm/bbbike/SanktPetersburg/SanktPetersburg.osm.pbf -o data/spb.osm.pbf
-cargo run --locked --release -p map-compiler -- --input data/spb.osm.pbf --output data/features.sqlite --region-id ru-saint-petersburg
+cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pbf --output data/features.sqlite --region-id ru-saint-petersburg
 ```
 
-An output path ending in `.sqlite` selects the SQLite writer. `--region-id` defaults to the input filename without `.osm.pbf`. For a readable export of the catalog alone, use `--output data/places.jsonl` without `--region-id`.
+The subcommand selects the output format regardless of the filename. Use `features` for SQLite and `export` for JSON Lines. The old invocation without a subcommand is no longer supported. `features --region-id` defaults to the input filename without `.osm.pbf`.
 
 ## Features and places
 
 The default catalog includes destinations and amenities such as bicycle parking, drinking water, benches, charging stations and campsites. A feature can have both catalog and non-catalog categories: a café in a building keeps `building` in its tags but only `cafe` in its list of place categories. Access restrictions are preserved as tags. Inclusion in the catalog does not imply public access or visibility in every map style.
 
-To inspect source features independently of the catalog, use:
+To inspect catalog entries or source features independently, run:
 
 ```sh
-cargo run --locked --release -p map-compiler -- --input data/spb.osm.pbf --output data/features.jsonl --all-features
+cargo run --locked --release -p map-compiler -- export --input data/spb.osm.pbf --output data/places.jsonl
+cargo run --locked --release -p map-compiler -- export --all-features --input data/spb.osm.pbf --output data/features.jsonl
 ```
 
-This single-pass metadata export includes tagged nodes, tagged ways and `multipolygon` or `boundary` relations from the entire extract. It retains objects that cross the region boundary, objects with no recognized category (`categories: []`) and metadata from incomplete areas. `geometry_type` is inferred from the source element, closure and tags, without validating or assembling polygons. Only nodes include coordinates. The file does not contain editable topology. `--all-features` requires `.jsonl` and cannot be combined with `--region-id`.
+By default, `export` writes one row per place with a display point and ordered categories. `export --all-features` instead includes tagged nodes, tagged ways and `multipolygon` or `boundary` relations from the entire extract. It retains objects that cross the region boundary, objects with no recognized category (`categories: []`) and metadata from incomplete areas. `geometry_type` is inferred from the source element, closure and tags, without validating or assembling polygons. Only nodes include coordinates. The file does not contain editable topology.
 
 ## SQLite format
 

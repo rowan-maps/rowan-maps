@@ -18,7 +18,7 @@ fn sqlite_keeps_features_even_with_an_empty_place_catalog() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("features.sqlite");
     let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
-        .args(["--input", "tests/unknown.osm.pbf", "--output"])
+        .args(["features", "--input", "tests/unknown.osm.pbf", "--output"])
         .arg(&path)
         .output()
         .unwrap();
@@ -43,7 +43,7 @@ fn feature_export_retains_unknown_tags_without_inventing_a_category() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("features.jsonl");
     let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
-        .args(["--input", "tests/unknown.osm.pbf", "--output"])
+        .args(["export", "--input", "tests/unknown.osm.pbf", "--output"])
         .arg(&path)
         .arg("--all-features")
         .output()
@@ -64,10 +64,15 @@ fn feature_export_retains_unknown_tags_without_inventing_a_category() {
 #[test]
 fn infrastructure_is_inspectable_without_polluting_the_place_catalog() {
     let dir = tempfile::tempdir().unwrap();
-    let run = |filename: &str, extra: &[&str]| {
+    let run = |command: &str, filename: &str, extra: &[&str]| {
         let output = dir.path().join(filename);
         let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
-            .args(["--input", "tests/infrastructure.osm.pbf", "--output"])
+            .args([
+                command,
+                "--input",
+                "tests/infrastructure.osm.pbf",
+                "--output",
+            ])
             .arg(&output)
             .args(extra)
             .output()
@@ -79,7 +84,7 @@ fn infrastructure_is_inspectable_without_polluting_the_place_catalog() {
         );
         output
     };
-    let catalog = rusqlite::Connection::open(run("places.sqlite", &[])).unwrap();
+    let catalog = rusqlite::Connection::open(run("features", "places.sqlite", &[])).unwrap();
     let mut statement = catalog
         .prepare("SELECT id,category FROM places ORDER BY id")
         .unwrap();
@@ -134,7 +139,7 @@ fn infrastructure_is_inspectable_without_polluting_the_place_catalog() {
     assert_eq!(raw_tags(&catalog, 21)["barrier"], "fence");
     assert_eq!(count("SELECT count(*) FROM pragma_foreign_key_check"), 0);
 
-    let export = fs::read_to_string(run("features.jsonl", &["--all-features"])).unwrap();
+    let export = fs::read_to_string(run("export", "features.jsonl", &["--all-features"])).unwrap();
     let rows: Vec<Value> = export
         .lines()
         .map(|line| serde_json::from_str(line).unwrap())
@@ -171,7 +176,7 @@ fn sqlite_export_preserves_identity_unnamed_places_and_categories() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("places.sqlite");
     let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
-        .args(["--input", "tests/places.osm.pbf", "--output"])
+        .args(["features", "--input", "tests/places.osm.pbf", "--output"])
         .arg(&output)
         .output()
         .unwrap();
@@ -239,7 +244,7 @@ fn import_preserves_osm_identity_tags_and_area_semantics() {
     let dir = tempfile::tempdir().unwrap();
     let output = dir.path().join("places.jsonl");
     let status = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
-        .args(["--input", "tests/places.osm.pbf", "--output"])
+        .args(["export", "--input", "tests/places.osm.pbf", "--output"])
         .arg(&output)
         .status()
         .unwrap();
@@ -275,11 +280,11 @@ fn failed_read_does_not_replace_an_existing_export() {
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("broken.pbf");
     fs::write(&source, b"not a PBF").unwrap();
-    for extension in ["jsonl", "sqlite"] {
-        let output = dir.path().join(format!("places.{extension}"));
+    for command in ["features", "export"] {
+        let output = dir.path().join("previous");
         fs::write(&output, "previous").unwrap();
         let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
-            .arg("--input")
+            .args([command, "--input"])
             .arg(&source)
             .arg("--output")
             .arg(&output)
@@ -287,5 +292,64 @@ fn failed_read_does_not_replace_an_existing_export() {
             .unwrap();
         assert!(!result.status.success());
         assert_eq!(fs::read_to_string(output).unwrap(), "previous");
+    }
+}
+
+#[test]
+fn subcommand_selects_the_writer_without_a_filename_extension() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("output");
+    for command in ["features", "export"] {
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_map-compiler"));
+        cli.args([command, "--input", "tests/places.osm.pbf", "--output"])
+            .arg(&path);
+        if command == "features" {
+            cli.args(["--region-id", "test-region"]);
+        }
+        let result = cli.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        if command == "features" {
+            let db = rusqlite::Connection::open(&path).unwrap();
+            let region: String = db
+                .query_row(
+                    "SELECT value FROM metadata WHERE key='region_id'",
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(region, "test-region");
+        } else {
+            let data = fs::read_to_string(&path).unwrap();
+            assert_eq!(data.lines().count(), 3);
+            assert!(
+                data.lines()
+                    .all(|line| serde_json::from_str::<Value>(line).is_ok())
+            );
+        }
+    }
+}
+
+#[test]
+fn invalid_commands_leave_existing_files_intact() {
+    let dir = tempfile::tempdir().unwrap();
+    let output = dir.path().join("previous.sqlite");
+    fs::write(&output, "previous").unwrap();
+    for args in [
+        &[][..],
+        &["features", "--all-features"],
+        &["export", "--region-id", "test"],
+    ] {
+        let result = Command::new(env!("CARGO_BIN_EXE_map-compiler"))
+            .args(args)
+            .args(["--input", "tests/places.osm.pbf", "--output"])
+            .arg(&output)
+            .output()
+            .unwrap();
+        assert_eq!(result.status.code(), Some(2));
+        assert_eq!(fs::read_to_string(&output).unwrap(), "previous");
     }
 }

@@ -13,12 +13,12 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     // Index the canonical JSON only while importing. No in-memory table of all
     // unique tags and no duplicate copy of the payloads in the shipped database.
     tx.execute_batch("CREATE UNIQUE INDEX raw_tags ON tag_sets(tags)")?;
-    crate::import_features(input, |item, position| {
+    crate::import::features(input, |item, position| {
         insert_feature(&tx, &item.feature, position)
             .with_context(|| format!("importing feature {:?}", item.feature.id.osm()))
     })?;
     tx.execute_batch("DROP INDEX raw_tags")?;
-    let timestamp = crate::import(input, |feature, place| {
+    let timestamp = crate::import::places(input, |feature, place| {
         insert_place(&tx, feature, place)
             .with_context(|| format!("importing place {:?}", feature.id.osm()))
     })?;
