@@ -1,14 +1,26 @@
 # Rowan map compiler
 
-The first stage extracts places from a current OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later:
+The compiler extracts places from a current OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later:
 
 ```sh
 mkdir -p data
 curl -fL https://download.bbbike.org/osm/bbbike/SanktPetersburg/SanktPetersburg.osm.pbf -o data/spb.osm.pbf
-cargo run --locked --release -p map-compiler -- --input data/spb.osm.pbf --output data/places.jsonl
+cargo run --locked --release -p map-compiler -- --input data/spb.osm.pbf --output data/places.sqlite --region-id ru-saint-petersburg
 ```
 
-The output is an intermediate JSON Lines file, not a mobile map. Each line contains the source type and ID, optional OSM version, representative coordinates in degrees × 10⁷, ordered categories and all original tags. Use `(osm_type, osm_id)` as the identity. The first category is primary. A missing version is `null`, not an inferred edit version.
+An output path ending in `.sqlite` selects the SQLite writer. `--region-id` defaults to the input filename without `.osm.pbf`. For a readable export, use `--output data/places.jsonl` without `--region-id`. Both formats contain the source identity, optional OSM version, representative coordinates in degrees × 10⁷, ordered categories and all original tags.
+
+## SQLite format
+
+The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) and `user_version = 1`. Open the completed file read-only. The compiler builds a temporary database beside the destination, compacts it and checks integrity and foreign keys before replacing the output.
+
+- `metadata` identifies the region, build UUID, compiler and classification versions. `osm_timestamp` is the PBF replication timestamp in Unix seconds when available. The optional `compression_dictionary` is a binary Zstandard dictionary shared by this build.
+- `places.id` encodes `4 * osm_id + kind` (node 0, way 1, relation 2). The compiler rejects IDs that would exceed the exact integer range of JavaScript. `category` is the primary category and `name` is the unmodified `name` tag, or `NULL` if absent.
+- `places.tags` is a UTF-8 JSON object (`codec = 0`) or a Zstandard frame containing that JSON (`codec = 1`). Decode the latter using this database's dictionary. Small extracts skip training; individual records remain raw if compression does not reduce their size.
+- `extra_categories` stores additional categories in rank order, starting at 1.
+- `search_names` indexes normalized names, aliases, brands and operators. Use `rowan_places::search_key` to normalize queries. A single key may refer to many places.
+
+## Import behavior
 
 The importer reads the snapshot three times: relations, ways, then nodes. It retains geometry dependencies for matching areas rather than loading every node into memory. Keep the input unchanged during import. The output directory must exist. A failed read leaves an existing export intact.
 

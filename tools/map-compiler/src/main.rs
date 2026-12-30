@@ -1,5 +1,6 @@
 mod classify;
 mod geometry;
+mod sqlite;
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
@@ -13,12 +14,16 @@ use std::{
 };
 
 #[derive(Parser)]
-#[command(about = "Extract places from a current OSM PBF snapshot into JSON Lines")]
+#[command(about = "Extract places from a current OSM PBF snapshot")]
 struct Args {
     #[arg(long)]
     input: PathBuf,
+    /// Write a regional SQLite database (.sqlite) or a debug JSON Lines file (.jsonl).
     #[arg(long)]
     output: PathBuf,
+    /// Region identifier for SQLite, defaults to the input name without .osm.pbf.
+    #[arg(long)]
+    region_id: Option<String>,
 }
 
 struct Candidate {
@@ -50,19 +55,14 @@ impl Candidate {
         })
     }
 
-    fn write(self, position: Position, out: &mut impl Write) -> Result<()> {
-        serde_json::to_writer(
-            &mut *out,
-            &Place {
-                source: self.source,
-                osm_version: self.version,
-                position,
-                categories: self.categories,
-                tags: self.tags,
-            },
-        )?;
-        writeln!(out)?;
-        Ok(())
+    fn at(self, position: Position) -> Place {
+        Place {
+            source: self.source,
+            osm_version: self.version,
+            position,
+            categories: self.categories,
+            tags: self.tags,
+        }
     }
 }
 
@@ -82,13 +82,15 @@ impl Area {
 fn scan(
     path: &Path,
     mut visit: impl FnMut(Element<'_>) -> Result<()>,
-) -> Result<Option<HeaderBBox>> {
+) -> Result<(Option<HeaderBBox>, Option<i64>)> {
     let mut header = false;
     let mut bounds = None;
+    let mut timestamp = None;
     for blob in BlobReader::from_path(path)? {
         match blob?.decode()? {
             BlobDecode::OsmHeader(block) => {
                 bounds = block.bbox();
+                timestamp = block.osmosis_replication_timestamp();
                 for feature in block.required_features() {
                     ensure!(
                         matches!(
@@ -110,16 +112,16 @@ fn scan(
         }
     }
     ensure!(header, "missing OSM header");
-    Ok(bounds)
+    Ok((bounds, timestamp))
 }
 
-fn import(input: &Path, out: &mut impl Write) -> Result<()> {
+fn import(input: &Path, mut emit: impl FnMut(Place) -> Result<()>) -> Result<Option<i64>> {
     // Scan dependencies in reverse order so we only retain nodes needed for POI geometry.
     let mut areas = Vec::new();
     let mut ways = Ways::new();
     let mut skipped = 0;
     let mut outside = 0;
-    let bounds = scan(input, |element| {
+    let (bounds, timestamp) = scan(input, |element| {
         let Element::Relation(r) = element else {
             return Ok(());
         };
@@ -222,7 +224,7 @@ fn import(input: &Path, out: &mut impl Write) -> Result<()> {
                 outside += 1;
                 return Ok(());
             }
-            place.write(position, out)?;
+            emit(place.at(position))?;
             count += 1;
         }
         Ok(())
@@ -232,7 +234,7 @@ fn import(input: &Path, out: &mut impl Write) -> Result<()> {
         match area.position(&ways, &nodes) {
             Ok(position) if !in_bounds(position, bounds.as_ref()) => outside += 1,
             Ok(position) => {
-                area.place.write(position, out)?;
+                emit(area.place.at(position))?;
                 area_count += 1;
             }
             Err(error) => {
@@ -245,7 +247,7 @@ fn import(input: &Path, out: &mut impl Write) -> Result<()> {
     eprintln!(
         "Imported {count} nodes and {area_count} areas; skipped {skipped} unresolved areas and {outside} places outside the bounds"
     );
-    Ok(())
+    Ok(timestamp)
 }
 
 fn main() -> Result<()> {
@@ -257,12 +259,33 @@ fn main() -> Result<()> {
         );
     }
     let temp = tempfile::NamedTempFile::new_in(args.output.parent().unwrap_or(Path::new(".")))?;
-    {
+    if args.output.extension().is_some_and(|ext| ext == "sqlite") {
+        let region = args
+            .region_id
+            .as_deref()
+            .or_else(|| {
+                let stem = args.input.file_stem()?.to_str()?;
+                Some(stem.strip_suffix(".osm").unwrap_or(stem))
+            })
+            .filter(|s| !s.trim().is_empty())
+            .context("provide a nonempty --region-id")?;
+        sqlite::write(&args.input, temp.path(), region)
+            .with_context(|| format!("compiling {}", args.input.display()))?;
+    } else {
+        ensure!(
+            args.region_id.is_none(),
+            "--region-id requires .sqlite output"
+        );
         let mut out = BufWriter::new(temp.as_file());
-        import(&args.input, &mut out)
-            .with_context(|| format!("reading {}", args.input.display()))?;
+        import(&args.input, |place| {
+            serde_json::to_writer(&mut out, &place)?;
+            writeln!(out)?;
+            Ok(())
+        })
+        .with_context(|| format!("reading {}", args.input.display()))?;
         out.flush()?;
     }
+    temp.as_file().sync_all()?;
     temp.persist(&args.output)?;
     Ok(())
 }
