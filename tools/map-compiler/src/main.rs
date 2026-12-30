@@ -1,3 +1,4 @@
+mod basemap;
 mod features;
 mod geometry;
 mod import;
@@ -17,6 +18,20 @@ use std::{
     about = "Compile offline map data from an OpenStreetMap PBF snapshot"
 )]
 enum Command {
+    /// Build a PMTiles vector basemap using Tilemaker.
+    Basemap {
+        #[command(flatten)]
+        files: Files,
+        /// Regional ocean polygons in WGS84 (.shp with .shx and .dbf).
+        #[arg(long, required_unless_present = "inland", conflicts_with = "inland")]
+        ocean: Option<PathBuf>,
+        /// Explicitly omit the marine layer for a landlocked region.
+        #[arg(long)]
+        inland: bool,
+        /// Tilemaker executable (defaults to PATH lookup).
+        #[arg(long, default_value = "tilemaker")]
+        tilemaker: PathBuf,
+    },
     /// Build a regional SQLite database of features and searchable places.
     Features {
         #[command(flatten)]
@@ -47,8 +62,11 @@ struct Files {
 
 fn main() -> Result<()> {
     let command = Command::parse();
-    let files = match &command {
-        Command::Features { files, .. } | Command::Export { files, .. } => files,
+    // Tilemaker requires a nonexistent destination with a .pmtiles suffix.
+    let (files, filename) = match &command {
+        Command::Basemap { files, .. } => (files, "result.pmtiles"),
+        Command::Features { files, .. } => (files, "result.sqlite"),
+        Command::Export { files, .. } => (files, "result.jsonl"),
     };
     let Files { input, output } = files;
     if output.exists() {
@@ -57,8 +75,14 @@ fn main() -> Result<()> {
             "output would overwrite input"
         );
     }
-    let temp = tempfile::NamedTempFile::new_in(output.parent().unwrap_or(Path::new(".")))?;
+    let dir = tempfile::tempdir_in(output.parent().unwrap_or(Path::new(".")))?;
+    let temp = dir.path().join(filename);
     match &command {
+        Command::Basemap {
+            tilemaker, ocean, ..
+        } => {
+            basemap::write(input, &temp, tilemaker, ocean.as_deref(), output)?;
+        }
         Command::Features { region_id, .. } => {
             let region = region_id
                 .as_deref()
@@ -68,17 +92,20 @@ fn main() -> Result<()> {
                 })
                 .filter(|s| !s.trim().is_empty())
                 .context("provide a nonempty --region-id")?;
-            sqlite::write(input, temp.path(), region)
+            sqlite::write(input, &temp, region)
                 .with_context(|| format!("compiling {}", input.display()))?;
         }
         Command::Export { all_features, .. } => {
-            let mut out = BufWriter::new(temp.as_file());
+            let mut out = BufWriter::new(std::fs::File::create(&temp)?);
             jsonl::write(input, &mut out, *all_features)
                 .with_context(|| format!("reading {}", input.display()))?;
             out.flush()?;
         }
     }
-    temp.as_file().sync_all()?;
-    temp.persist(output)?;
+    std::fs::File::options()
+        .write(true)
+        .open(&temp)?
+        .sync_all()?;
+    std::fs::rename(&temp, output)?;
     Ok(())
 }
