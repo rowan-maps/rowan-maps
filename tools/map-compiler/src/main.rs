@@ -1,0 +1,268 @@
+mod classify;
+mod geometry;
+
+use anyhow::{Context, Result, ensure};
+use clap::Parser;
+use geometry::{Nodes, Ways, area_position, in_bounds};
+use osmpbf::{BlobDecode, BlobReader, Element, HeaderBBox, RelMemberType};
+use rowan_places::{Category, OsmId, OsmType, Place, Position};
+use std::{
+    collections::BTreeMap,
+    io::{BufWriter, Write},
+    path::{Path, PathBuf},
+};
+
+#[derive(Parser)]
+#[command(about = "Extract places from a current OSM PBF snapshot into JSON Lines")]
+struct Args {
+    #[arg(long)]
+    input: PathBuf,
+    #[arg(long)]
+    output: PathBuf,
+}
+
+struct Candidate {
+    source: OsmId,
+    version: Option<u32>,
+    categories: Vec<Category>,
+    tags: BTreeMap<String, String>,
+}
+
+impl Candidate {
+    fn new<'a>(
+        osm_type: OsmType,
+        id: i64,
+        version: Option<i32>,
+        tags: impl Iterator<Item = (&'a str, &'a str)> + Clone,
+    ) -> Option<Self> {
+        let categories = classify::classify(tags.clone());
+        if categories.is_empty() || id <= 0 {
+            return None;
+        }
+        Some(Self {
+            source: OsmId {
+                osm_type,
+                osm_id: id as u64,
+            },
+            version: version.filter(|&v| v > 0).map(|v| v as u32),
+            categories,
+            tags: tags.map(|(k, v)| (k.to_owned(), v.to_owned())).collect(),
+        })
+    }
+
+    fn write(self, position: Position, out: &mut impl Write) -> Result<()> {
+        serde_json::to_writer(
+            &mut *out,
+            &Place {
+                source: self.source,
+                osm_version: self.version,
+                position,
+                categories: self.categories,
+                tags: self.tags,
+            },
+        )?;
+        writeln!(out)?;
+        Ok(())
+    }
+}
+
+struct Area {
+    place: Candidate,
+    outer: Vec<i64>,
+    inner: Vec<i64>,
+}
+
+impl Area {
+    fn position(&self, ways: &Ways, nodes: &Nodes) -> Result<Position> {
+        let parts = |ids: &[i64]| ids.iter().map(|id| ways[id].as_slice()).collect();
+        area_position(parts(&self.outer), parts(&self.inner), nodes)
+    }
+}
+
+fn scan(
+    path: &Path,
+    mut visit: impl FnMut(Element<'_>) -> Result<()>,
+) -> Result<Option<HeaderBBox>> {
+    let mut header = false;
+    let mut bounds = None;
+    for blob in BlobReader::from_path(path)? {
+        match blob?.decode()? {
+            BlobDecode::OsmHeader(block) => {
+                bounds = block.bbox();
+                for feature in block.required_features() {
+                    ensure!(
+                        matches!(
+                            feature.as_str(),
+                            "OsmSchema-V0.6" | "DenseNodes" | "LocationsOnWays"
+                        ),
+                        "unsupported PBF feature: {feature}"
+                    );
+                }
+                header = true;
+            }
+            BlobDecode::OsmData(block) => {
+                ensure!(header, "missing OSM header");
+                for element in block.elements() {
+                    visit(element)?;
+                }
+            }
+            BlobDecode::Unknown(_) => {}
+        }
+    }
+    ensure!(header, "missing OSM header");
+    Ok(bounds)
+}
+
+fn import(input: &Path, out: &mut impl Write) -> Result<()> {
+    // Scan dependencies in reverse order so we only retain nodes needed for POI geometry.
+    let mut areas = Vec::new();
+    let mut ways = Ways::new();
+    let mut skipped = 0;
+    let mut outside = 0;
+    let bounds = scan(input, |element| {
+        let Element::Relation(r) = element else {
+            return Ok(());
+        };
+        if !r
+            .tags()
+            .any(|(k, v)| k == "type" && matches!(v, "multipolygon" | "boundary"))
+        {
+            return Ok(());
+        }
+        let Some(place) = Candidate::new(OsmType::Relation, r.id(), r.info().version(), r.tags())
+        else {
+            return Ok(());
+        };
+        let mut area = Area {
+            place,
+            outer: vec![],
+            inner: vec![],
+        };
+        for member in r.members() {
+            let parts = match member.role()? {
+                "outer" | "" => &mut area.outer,
+                "inner" => &mut area.inner,
+                _ => continue,
+            };
+            if member.member_type != RelMemberType::Way {
+                eprintln!(
+                    "Skipping relation/{}: non-way ring member {}",
+                    r.id(),
+                    member.member_id
+                );
+                skipped += 1;
+                return Ok(());
+            }
+            parts.push(member.member_id);
+            ways.entry(member.member_id).or_default();
+        }
+        areas.push(area);
+        Ok(())
+    })?;
+    let mut nodes = Nodes::new();
+    scan(input, |element| {
+        let Element::Way(w) = element else {
+            return Ok(());
+        };
+        let candidate = Candidate::new(OsmType::Way, w.id(), w.info().version(), w.tags());
+        if candidate.is_none() && !ways.contains_key(&w.id()) {
+            return Ok(());
+        }
+        let refs: Vec<_> = w.refs().collect();
+        if let Some(place) = candidate
+            && refs.len() >= 4
+            && refs.first() == refs.last()
+            && place.tags.get("area").is_none_or(|v| v != "no")
+        {
+            areas.push(Area {
+                place,
+                outer: vec![w.id()],
+                inner: vec![],
+            });
+        } else if !ways.contains_key(&w.id()) {
+            return Ok(());
+        }
+        for &id in &refs {
+            nodes.entry(id).or_default();
+        }
+        ways.insert(w.id(), refs);
+        Ok(())
+    })?;
+    let mut count = 0;
+    scan(input, |element| {
+        let (id, position, place) = match element {
+            Element::Node(n) => (
+                n.id(),
+                Position {
+                    lon_e7: n.decimicro_lon(),
+                    lat_e7: n.decimicro_lat(),
+                },
+                Candidate::new(OsmType::Node, n.id(), n.info().version(), n.tags()),
+            ),
+            Element::DenseNode(n) => (
+                n.id(),
+                Position {
+                    lon_e7: n.decimicro_lon(),
+                    lat_e7: n.decimicro_lat(),
+                },
+                Candidate::new(
+                    OsmType::Node,
+                    n.id(),
+                    n.info().map(|i| i.version()),
+                    n.tags(),
+                ),
+            ),
+            _ => return Ok(()),
+        };
+        if let Some(slot) = nodes.get_mut(&id) {
+            *slot = Some(position);
+        }
+        if let Some(place) = place {
+            if !in_bounds(position, bounds.as_ref()) {
+                outside += 1;
+                return Ok(());
+            }
+            place.write(position, out)?;
+            count += 1;
+        }
+        Ok(())
+    })?;
+    let mut area_count = 0;
+    for area in areas {
+        match area.position(&ways, &nodes) {
+            Ok(position) if !in_bounds(position, bounds.as_ref()) => outside += 1,
+            Ok(position) => {
+                area.place.write(position, out)?;
+                area_count += 1;
+            }
+            Err(error) => {
+                let id = area.place.source;
+                eprintln!("Skipping {:?}/{}: {error}", id.osm_type, id.osm_id);
+                skipped += 1;
+            }
+        }
+    }
+    eprintln!(
+        "Imported {count} nodes and {area_count} areas; skipped {skipped} unresolved areas and {outside} places outside the bounds"
+    );
+    Ok(())
+}
+
+fn main() -> Result<()> {
+    let args = Args::parse();
+    if args.output.exists() {
+        ensure!(
+            args.input.canonicalize()? != args.output.canonicalize()?,
+            "output would overwrite input"
+        );
+    }
+    let temp = tempfile::NamedTempFile::new_in(args.output.parent().unwrap_or(Path::new(".")))?;
+    {
+        let mut out = BufWriter::new(temp.as_file());
+        import(&args.input, &mut out)
+            .with_context(|| format!("reading {}", args.input.display()))?;
+        out.flush()?;
+    }
+    temp.persist(&args.output)?;
+    Ok(())
+}
