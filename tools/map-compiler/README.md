@@ -1,16 +1,30 @@
 # Rowan map compiler
 
-The compiler builds a vector basemap, feature metadata and a searchable place catalog from a current OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later:
+The compiler builds a complete offline region from an OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later and [Tilemaker](#vector-basemap) on `PATH`. The first automatic coastline download needs about 2.1 GiB of working space.
+
+## Build a region
 
 ```sh
 mkdir -p data
 curl -fL https://download.bbbike.org/osm/bbbike/SanktPetersburg/SanktPetersburg.osm.pbf -o data/spb.osm.pbf
-cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pbf --output data/features.sqlite --region-id ru-saint-petersburg
+cargo run --locked --release -p map-compiler -- build --input data/spb.osm.pbf --output data/ru-saint-petersburg --region-id ru-saint-petersburg
+cargo run --locked --release -p map-compiler -- validate --region data/ru-saint-petersburg
 ```
 
-The subcommand selects the output format regardless of the filename. Use `basemap` and `places` for PMTiles, `features` for SQLite and `export` for JSON Lines. `features --region-id` defaults to the input filename without `.osm.pbf`.
+Use an existing parent directory and a new output name. `build` stages the files together, validates them and publishes the directory with a single rename. Existing destinations are refused. Keep the PBF unchanged throughout the build. The command accepts the [basemap options](#vector-basemap) and [places zoom setting](#place-tiles). `--region-id` defaults to the input filename without `.osm.pbf`.
+
+The resulting folder is portable. Keep these four files together:
+
+- `basemap.pmtiles` — geometry and labels.
+- `places.pmtiles` — interactive place markers.
+- `features.sqlite` — original tags and searchable place catalog.
+- `manifest.json` — format version 1, `region_id`, `build_id`, `compiler_version`, optional `osm_timestamp` in Unix seconds, `bounds` in WGS84 `[west, south, east, north]` order and a `files` object keyed by the three artifact filenames. Each entry contains `size_bytes` and a lowercase hexadecimal `sha256`.
+
+For individual outputs use `basemap`, `places`, `features` or `export`. The subcommand selects the output format regardless of the filename.
 
 ## Region validation
+
+`validate --region <directory>` checks the manifest version, file sizes, SHA-256 digests and metadata before running the same checks as the standalone three-file command:
 
 ```sh
 cargo run --locked --release -p map-compiler -- validate --features data/features.sqlite --basemap data/basemap.pmtiles --places data/places.pmtiles
@@ -34,7 +48,7 @@ cargo run --locked --release -p map-compiler -- places --input data/features.sql
 
 ## Vector basemap
 
-Only `basemap` needs [Tilemaker](https://github.com/systemed/tilemaker/tree/aaa9f89e00999c5708fe0122734ef2588cddf93e). The linked revision is the tested reference build. Install it on `PATH` or pass `--tilemaker /path/to/tilemaker`. The compiler embeds a [pinned Shortbread profile](vendor/shortbread/README.md) and a [Rowan overlay](profiles/rowan.lua); no extra profile download is needed.
+`basemap` and `build` need [Tilemaker](https://github.com/systemed/tilemaker/tree/aaa9f89e00999c5708fe0122734ef2588cddf93e). The linked revision is the tested reference build. Install it on `PATH` or pass `--tilemaker /path/to/tilemaker`. The compiler embeds a [pinned Shortbread profile](vendor/shortbread/README.md) and a [Rowan overlay](profiles/rowan.lua); no extra profile download is needed.
 
 ```sh
 cargo run --locked --release -p map-compiler -- basemap --input data/spb.osm.pbf --output data/basemap.pmtiles
@@ -54,6 +68,10 @@ Labels retain `name` and nonempty `name_<locale>` translations that differ from 
 To run the optional integration test against a real binary, use `TILEMAKER=/absolute/path/to/tilemaker cargo test --locked -p map-compiler --test basemap -- --include-ignored`. The synthetic fixture includes a multilingual road crossing a tile boundary, a fence, a building with an address and a café, and standalone POI and station nodes.
 
 ## Features and places
+
+```sh
+cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pbf --output data/features.sqlite --region-id ru-saint-petersburg
+```
 
 The default catalog includes destinations and amenities such as bicycle parking, drinking water, benches, charging stations and campsites. A feature can have both catalog and non-catalog categories: a café in a building keeps `building` in its tags but only `cafe` in its list of place categories. Access restrictions are preserved as tags. Inclusion in the catalog does not imply public access or visibility in every map style.
 
