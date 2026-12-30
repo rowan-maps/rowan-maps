@@ -1,0 +1,10 @@
+.superpowers/
+.idea/
+.DS_Store
+.gradle/
+.kotlin/
+build/
+local.properties
+node_modules/
+data/
+__pycache__/
