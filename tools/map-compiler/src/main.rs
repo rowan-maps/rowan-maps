@@ -6,6 +6,7 @@ mod jsonl;
 mod ocean;
 mod places;
 mod sqlite;
+mod validate;
 
 use anyhow::{Context, Result, ensure};
 use clap::{Args, Parser};
@@ -20,6 +21,15 @@ use std::{
     about = "Compile offline map data from an OpenStreetMap PBF snapshot"
 )]
 enum Command {
+    /// Check both vector archives against a regional feature database.
+    Validate {
+        #[arg(long)]
+        basemap: PathBuf,
+        #[arg(long)]
+        places: PathBuf,
+        #[arg(long)]
+        features: PathBuf,
+    },
     /// Build vector point tiles from a Rowan features database.
     Places {
         #[command(flatten)]
@@ -76,6 +86,11 @@ fn main() -> Result<()> {
     let command = Command::parse();
     // Tilemaker requires a nonexistent destination with a .pmtiles suffix.
     let (files, filename) = match &command {
+        Command::Validate {
+            basemap,
+            places,
+            features,
+        } => return validate::region(basemap, places, features),
         Command::Basemap { files, .. } | Command::Places { files, .. } => (files, "result.pmtiles"),
         Command::Features { files, .. } => (files, "result.sqlite"),
         Command::Export { files, .. } => (files, "result.jsonl"),
@@ -90,6 +105,7 @@ fn main() -> Result<()> {
     let dir = tempfile::tempdir_in(output.parent().unwrap_or(Path::new(".")))?;
     let temp = dir.path().join(filename);
     match &command {
+        Command::Validate { .. } => unreachable!("validation has no output file"),
         Command::Places { max_zoom, .. } => places::write(input, &temp, *max_zoom)?,
         Command::Basemap {
             tilemaker,

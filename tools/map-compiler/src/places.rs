@@ -2,16 +2,16 @@ use anyhow::{Context, Result, ensure};
 use fast_mvt::{MvtGeometry, MvtLayerBuilder, MvtValueRef};
 use pmtiles::{PmTilesWriter, TileCoord, TileId, TileType};
 use rowan_features::{Category, FeatureId};
-use rusqlite::{Connection, OpenFlags, OptionalExtension};
+use rusqlite::{Connection, OpenFlags};
 use serde::{
     Deserialize,
     de::value::{Error as DecodeError, StrDeserializer},
 };
 use serde_json::json;
-use std::{collections::BTreeMap, f64::consts::PI, fs::File, io::BufWriter, path::Path};
+use std::{f64::consts::PI, fs::File, io::BufWriter, path::Path};
 
-const MIN_ZOOM: u8 = 12;
-const EXTENT: f64 = 4096.;
+pub(crate) const MIN_ZOOM: u8 = 12;
+pub(crate) const EXTENT: f64 = 4096.;
 
 // Suggested display zoom, independent of classification priority. The source
 // makes points available earlier so profiles can promote selected categories.
@@ -34,21 +34,21 @@ fn rank(category: Category) -> Option<u8> {
     })
 }
 
-struct Point {
-    id: FeatureId,
+pub(crate) struct Point {
+    pub id: FeatureId,
     x: f64,
     y: f64,
-    category: String,
-    rank: u8,
-    labels: Vec<(String, String)>,
+    pub category: String,
+    pub rank: u8,
+    pub labels: Vec<(String, String)>,
 }
 
 impl Point {
-    fn first_zoom(&self, max_zoom: u8) -> u8 {
+    pub fn first_zoom(&self, max_zoom: u8) -> u8 {
         (self.rank - 2).clamp(MIN_ZOOM, max_zoom)
     }
 
-    fn tile(&self, z: u8) -> Result<(TileId, i32, i32)> {
+    pub fn tile(&self, z: u8) -> Result<(TileId, i32, i32)> {
         let project = |value: f64| {
             let count = 1_u32 << z;
             let pos = value * count as f64;
@@ -61,9 +61,8 @@ impl Point {
     }
 }
 
-fn labels(raw: &[u8], name: Option<String>) -> Result<Vec<(String, String)>> {
+fn labels(tags: crate::sqlite::Tags, name: Option<String>) -> Vec<(String, String)> {
     let mut labels = Vec::new();
-    let tags: BTreeMap<String, String> = serde_json::from_slice(raw)?;
     for (key, value) in tags {
         if let Some(locale) = crate::sqlite::name_locale(&key)
             && !value.is_empty()
@@ -75,21 +74,11 @@ fn labels(raw: &[u8], name: Option<String>) -> Result<Vec<(String, String)>> {
     if let Some(name) = name.filter(|s| !s.is_empty()) {
         labels.push(("name".into(), name));
     }
-    Ok(labels)
+    labels
 }
 
-fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
-    let dictionary: Option<Vec<u8>> = db
-        .query_row(
-            "SELECT value FROM metadata WHERE key='compression_dictionary'",
-            [],
-            |r| r.get(0),
-        )
-        .optional()?;
-    let mut decoder = dictionary
-        .as_deref()
-        .map(zstd::bulk::Decompressor::with_dictionary)
-        .transpose()?;
+pub(crate) fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
+    let mut decode = crate::sqlite::tag_decoder(db)?;
     let mut query = db.prepare(
         "SELECT p.id,p.lon_e7,p.lat_e7,p.category,p.name,t.codec,t.tags
          FROM places p LEFT JOIN features f ON f.id=p.id
@@ -111,24 +100,12 @@ fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
             bounds[2].max(lon),
             bounds[3].max(lat),
         ];
-        let raw = row.get_ref(6)?.as_blob()?;
-        let decoded;
-        let tags = match row.get::<_, i32>(5)? {
-            0 => raw,
-            1 => {
-                decoded = decoder
-                    .as_mut()
-                    .context("missing compression dictionary")?
-                    .decompress(raw, 32 * 1024 * 1024)?;
-                &decoded
-            }
-            codec => anyhow::bail!("unsupported tag codec {codec}"),
-        };
+        let tags = decode(row.get(5)?, row.get_ref(6)?.as_blob()?)?;
         points.push(Point {
             id,
             category,
             rank,
-            labels: labels(tags, row.get(4)?)?,
+            labels: labels(tags, row.get(4)?),
             x: (lon + 180.) / 360.,
             y: ((1. - lat.to_radians().tan().asinh() / PI) / 2.).clamp(0., 1.),
         });
@@ -136,9 +113,7 @@ fn read_points(db: &Connection) -> Result<(Vec<Point>, [f64; 4])> {
     Ok((points, bounds))
 }
 
-pub fn write(input: &Path, output: &Path, max_zoom: u8) -> Result<()> {
-    let mut db = Connection::open_with_flags(input, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
-    let tx = db.transaction()?;
+pub(crate) fn catalog_ids(tx: &Connection) -> Result<(String, String)> {
     let pragma = |key| tx.pragma_query_value(None, key, |r| r.get::<_, i32>(0));
     ensure!(
         pragma("application_id")? == 0x52574E50 && pragma("user_version")? == 2,
@@ -149,8 +124,19 @@ pub fn write(input: &Path, output: &Path, max_zoom: u8) -> Result<()> {
             r.get::<_, String>(0)
         })
     };
-    let region = metadata("region_id")?;
-    let build = metadata("build_id")?;
+    let version: i64 = tx.query_row(
+        "SELECT value FROM metadata WHERE key='classification_version'",
+        [],
+        |row| row.get(0),
+    )?;
+    ensure!(version == 2, "unsupported classification version {version}");
+    Ok((metadata("region_id")?, metadata("build_id")?))
+}
+
+pub fn write(input: &Path, output: &Path, max_zoom: u8) -> Result<()> {
+    let mut db = Connection::open_with_flags(input, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    let tx = db.transaction()?;
+    let (region, build) = catalog_ids(&tx)?;
     let (points, [west, south, east, north]) = read_points(&tx)?;
     tx.commit()?;
     // PMTiles v3 requires a nonempty root directory.
