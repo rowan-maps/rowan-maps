@@ -1,6 +1,8 @@
 {
   "dependencies": {
+    "@mapbox/maki": "8.2.0",
     "@maplibre/maplibre-gl-style-spec": "24.10.0",
+    "@resvg/resvg-js": "2.6.2",
     "maplibre-gl": "5.15.0",
     "pmtiles": "4.3.0"
   }

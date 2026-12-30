@@ -10,15 +10,17 @@ const paths = {
   "/node_modules/maplibre-gl/dist/maplibre-gl.css": "preview/node_modules/maplibre-gl/dist/maplibre-gl.css",
   "/node_modules/pmtiles/dist/pmtiles.js": "preview/node_modules/pmtiles/dist/pmtiles.js"
 };
-const types = {html:"text/html", css:"text/css", js:"text/javascript", json:"application/json"};
+const types = {html:"text/html", css:"text/css", js:"text/javascript", png:"image/png", json:"application/json"};
 createServer((request, response) => {
   const route = request.url;
-  const path = /^\/fonts\/OpenSans\/\d+-\d+\.pbf$/.test(route) ? "assets" + route : paths[route];
+  response.setHeader("Cache-Control", "no-store");
+  const asset = /^\/fonts\/OpenSans\/\d+-\d+\.pbf$/.test(route)
+    || /^\/places\/(light|dark)(@2x)?\.(png|json)$/.test(route);
+  const path = asset ? "assets" + route : paths[route];
   const file = path && new URL("../" + path, import.meta.url);
   const size = file && statSync(file, {throwIfNoEntry:false})?.size;
   if (!size) return response.writeHead(404).end();
   response.setHeader("Content-Type", types[path.split(".").pop()] ?? "application/octet-stream");
-  response.setHeader("Cache-Control", "no-store");
   const range = /^bytes=(\d+)-(\d+)$/.exec(request.headers.range);
   const start = range ? Number(range[1]) : 0;
   const end = range ? Math.min(Number(range[2]), size - 1) : size - 1;
