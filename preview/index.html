@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Rowan Maps · Нева</title>
+<link rel="stylesheet" href="node_modules/maplibre-gl/dist/maplibre-gl.css">
+<style>
+  body { margin:0; display:flex; flex-direction:column; height:100dvh; background:#191e26; color:white; font:14px system-ui }
+  header,footer { display:flex; align-items:center; justify-content:space-between; padding:12px; gap:8px; flex-wrap:wrap }
+  strong::before { content:"●"; color:coral; margin-right:8px }
+  select { background:#343b46; color:white; font:inherit; border:0; padding:8px; border-radius:8px }
+  main { display:grid; grid-template-columns:1fr 1fr; gap:3px; flex:auto }
+  a { color:inherit }
+  @media(max-width:750px){ main{grid-template-columns:1fr; grid-template-rows:1fr 1fr} }
+</style>
+<header>
+  <strong>Rowan Maps · Нева</strong>
+  <select aria-label="Район">
+    <option value="30.314,59.9395,14.4">Дворцовая площадь</option>
+    <option value="30.339,59.9338,15.6">Невский проспект</option>
+    <option value="30.3356,59.9452,14.7">Летний сад</option>
+    <option value="30.306,59.962,14">Петроградская сторона</option>
+    <option value="30.326,59.94,12.1">Весь центр</option>
+  </select>
+</header>
+<main><section id="light"></section><section id="dark"></section></main>
+<footer><output>Загрузка…</output><a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors · BBBike</a></footer>
+<script src="node_modules/maplibre-gl/dist/maplibre-gl.js"></script>
+<script src="node_modules/pmtiles/dist/pmtiles.js"></script>
+<script type="module">
+  const output = document.querySelector("output");
+  const select = document.querySelector("select");
+  function camera() {
+    const [lng, lat, zoom] = select.value.split(",").map(Number);
+    return {center:[lng,lat], zoom};
+  }
+  async function load(path) {
+    const response = await fetch(path);
+    if (!response.ok) throw Error(`Не удалось открыть ${path}`);
+    return response;
+  }
+  async function start() {
+    const protocol = new pmtiles.Protocol();
+    maplibregl.addProtocol("pmtiles", protocol.tile);
+    const maps = [];
+    for (const container of ["light", "dark"]) {
+      const style = await (await load(`styles/${container}.json`)).json();
+      style.glyphs = style.glyphs.replace("asset://", location.origin + "/");
+      style.sources.spb.url = style.sources.spb.url.replace("asset://", location.origin + "/");
+      const map = new maplibregl.Map({
+        container, style, ...camera(), minZoom:11, maxZoom:18,
+        maxBounds:[[30.042,59.796],[30.63,60.071]], attributionControl:false
+      });
+      maps.push(map);
+      map.addControl(new maplibregl.NavigationControl(), "bottom-right");
+      map.on("error", event => { output.textContent = event.error.message; });
+      map.on("move", event => {
+        if (event.synced) return;
+        const other = maps.find(candidate => candidate !== map);
+        other?.jumpTo({center:map.getCenter(), zoom:map.getZoom(), bearing:map.getBearing(),
+          pitch:map.getPitch()}, {synced:true});
+        output.textContent = `z ${map.getZoom().toFixed(1)}`;
+      });
+    }
+    output.textContent = "День и ночь · z 14.4";
+    select.onchange = () => maps[0].jumpTo(camera());
+  }
+  start().catch(error => { output.textContent = error.message; });
+</script>
+</html>
