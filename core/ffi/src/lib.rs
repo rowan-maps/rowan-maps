@@ -1,6 +1,6 @@
 //! Mobile bindings for the offline region reader.
 
-use rowan_features::{Category, FeatureId, GeometryType, OsmType, Position};
+use rowan_features::{Category, FeatureId, GeometryType, OsmId, OsmType, Position};
 use rowan_region::{Region, format::category_name};
 use std::{
     collections::HashMap,
@@ -35,6 +35,21 @@ pub enum ElementType {
     Node,
     Way,
     Relation,
+}
+
+/// Basemap tiles carry an unmodified OSM number, unlike packed place IDs.
+#[uniffi::export]
+pub fn osm_feature_id(kind: ElementType, id: i64) -> Option<i64> {
+    let osm_type = match kind {
+        ElementType::Node => OsmType::Node,
+        ElementType::Way => OsmType::Way,
+        ElementType::Relation => OsmType::Relation,
+    };
+    FeatureId::from_osm(OsmId {
+        osm_type,
+        osm_id: id.try_into().ok()?,
+    })
+    .map(FeatureId::raw)
 }
 
 #[derive(Debug, PartialEq, Eq, uniffi::Enum)]
@@ -167,5 +182,23 @@ impl NativeRegion {
             categories: names(details.categories)?,
             place,
         }))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn basemap_ids_keep_the_type_and_full_precision() {
+        let id = 10_000_000_001;
+        assert_eq!(osm_feature_id(ElementType::Node, id), Some(40_000_000_004));
+        assert_eq!(osm_feature_id(ElementType::Way, id), Some(40_000_000_005));
+        assert_eq!(
+            osm_feature_id(ElementType::Relation, id),
+            Some(40_000_000_006)
+        );
+        assert_eq!(osm_feature_id(ElementType::Way, -1), None);
+        assert_eq!(osm_feature_id(ElementType::Node, 1 << 51), None);
     }
 }

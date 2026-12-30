@@ -1,0 +1,212 @@
+package app.rowanmaps
+
+import android.graphics.Bitmap
+import android.graphics.RectF
+import android.util.Log
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.core.graphics.toColorInt
+import app.rowanmaps.core.ElementType
+import app.rowanmaps.core.FeatureInfo
+import app.rowanmaps.core.osmFeatureId
+import com.google.gson.JsonObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression as Expr
+import org.maplibre.android.style.layers.FillLayer
+import org.maplibre.android.style.layers.LineLayer
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.VectorSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.Point
+
+internal enum class Shape { POINT, LINE, AREA }
+
+internal data class Hit(
+    val tileId: Long,
+    val source: String,
+    val shape: Shape,
+    val anchor: LatLng,
+    val osmType: ElementType?,
+)
+
+// Keep a place marker and its building separately selectable, but collapse
+// tile fragments, road casings and labels for the same basemap object.
+internal fun orderedHits(hits: List<Hit>): List<Hit> = hits.sortedBy {
+    when (it.source) {
+        "places" -> 0
+        "infrastructure" -> 1
+        "buildings" -> 2
+        "streets", "water_lines" -> 3
+        "sites" -> 5
+        "land" -> 6
+        else -> 4
+    }
+}.distinctBy { it.tileId to it.osmType }
+
+internal class Selection(
+    val hit: Hit,
+    val feature: FeatureInfo,
+    val index: Int,
+    val count: Int,
+    val color: Int,
+    val icon: Bitmap?,
+) {
+    val anchor = feature.place?.position?.takeIf { hit.source == "places" }?.let {
+        LatLng(it.latE7 / 1e7, it.lonE7 / 1e7)
+    } ?: hit.anchor
+}
+
+internal class MapSelection(
+    val map: MapLibreMap,
+    private val style: Style,
+    private val region: Region,
+    private val scope: CoroutineScope,
+    val dark: Boolean,
+    private val density: Float,
+) {
+    var selected by mutableStateOf<Selection?>(null)
+        private set
+    private var hits = emptyList<Hit>()
+    private var request: Job? = null
+    private val places = checkNotNull(style.getLayerAs<SymbolLayer>("poi-places"))
+    private val placeSource = checkNotNull(style.getSourceAs<VectorSource>("places"))
+    private val accent = if (dark) "#ff9464" else "#ef4524"
+
+    init {
+        val opacity = Expr.switchCase(Expr.toBool(Expr.featureState("selected")), Expr.literal(0), Expr.literal(1))
+        places.setProperties(iconOpacity(opacity), textOpacity(opacity))
+    }
+
+    // Android query results do not include source-layer names.
+    private val groups = style.layers.mapNotNull { layer ->
+        val source = when (layer) {
+            is FillLayer -> layer.sourceLayer
+            is LineLayer -> layer.sourceLayer
+            is SymbolLayer -> layer.sourceLayer
+            else -> null
+        }
+        source?.takeUnless { it == "ocean" }?.let { it to layer.id }
+    }.groupBy({ it.first }, { it.second }).mapValues { it.value.toTypedArray() }
+
+    fun tap(location: LatLng): Boolean {
+        val center = map.projection.toScreenLocation(location)
+        val radius = 6f * density
+        val area = RectF(center.x - radius, center.y - radius, center.x + radius, center.y + radius)
+        val candidates = mutableListOf<Hit>()
+        for ((source, layers) in groups) {
+            val features = when (source) {
+                "places", "streets", "infrastructure", "water_lines" ->
+                    map.queryRenderedFeatures(area, *layers)
+                else -> map.queryRenderedFeatures(center, *layers)
+            }
+            for (feature in features) {
+                feature.hit(source, location)?.let(candidates::add)
+            }
+        }
+        hits = orderedHits(candidates)
+        if (hits.isEmpty()) clear() else select(0)
+        return true
+    }
+
+    private fun Feature.hit(source: String, location: LatLng): Hit? {
+        val raw = id()?.toLongOrNull() ?: return null
+        val type = if (source == "places") null else when (getStringProperty("osm_type")) {
+            "node" -> ElementType.NODE
+            "way" -> ElementType.WAY
+            "relation" -> ElementType.RELATION
+            else -> return null
+        }
+        val geometry = geometry() ?: return null
+        if (geometry is Point) {
+            return Hit(raw, source, Shape.POINT, LatLng(geometry.latitude(), geometry.longitude()), type)
+        }
+        val shape = if (geometry.type().endsWith("Polygon")) Shape.AREA else Shape.LINE
+        return Hit(raw, source, shape, location, type)
+    }
+
+    fun select(index: Int) {
+        val hit = hits.getOrNull(index) ?: return
+        request?.cancel()
+        request = scope.launch {
+            val feature = try {
+                // Only cross the native boundary for the chosen candidate.
+                val id = if (hit.osmType == null) hit.tileId else osmFeatureId(hit.osmType, hit.tileId)
+                id?.let { region.lookup(it) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("RowanMaps", "Cannot read ${hit.source}/${hit.tileId}", error)
+                null
+            }
+            if (feature == null) {
+                clear()
+                return@launch
+            }
+            resetStyle()
+            val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.source == "places" }
+            val marker = category?.let(region.markers::optJSONObject)
+            val color = marker?.getString(if (dark) "dark" else "light") ?: accent
+            if (hit.shape != Shape.POINT) highlight(hit, feature)
+            selected = Selection(hit, feature, index, hits.size, color.toColorInt(),
+                marker?.let { style.getImage(it.getString("icon")) })
+        }
+    }
+
+    fun clear() {
+        request?.cancel()
+        hits = emptyList()
+        resetStyle()
+        selected = null
+    }
+
+    // Hide the original symbol without changing collisions or moving nearby labels.
+    fun replaceMarker(hit: Hit, hidden: Boolean) {
+        if (hit.source != "places" || !style.isFullyLoaded) return
+        if (hidden) {
+            placeSource.setFeatureState(hit.source, hit.tileId.toString(), JsonObject().apply {
+                addProperty("selected", true)
+            })
+        } else {
+            placeSource.removeFeatureState(hit.source, hit.tileId.toString(), "selected")
+        }
+    }
+
+    private fun resetStyle() {
+        for (id in listOf("selected-line", "selected-base")) {
+            if (style.getLayer(id) != null) style.removeLayer(id)
+        }
+    }
+
+    private fun highlight(hit: Hit, feature: FeatureInfo) {
+        // Numeric literals in the Android expression API can round to Float.
+        // Compare decimal strings to preserve 64-bit OSM IDs across all tiles.
+        val filter = Expr.all(
+            Expr.eq(Expr.toString(Expr.id()), feature.osmId.toString()),
+            Expr.eq(Expr.get("osm_type"), feature.osmType.name.lowercase()),
+        )
+        val area = hit.shape == Shape.AREA
+        val base = if (area) {
+            FillLayer("selected-base", "basemap").withSourceLayer(hit.source)
+                .withFilter(filter).withProperties(fillColor(accent), fillOpacity(0.27f))
+        } else {
+            LineLayer("selected-base", "basemap").withSourceLayer(hit.source)
+                .withFilter(filter).withProperties(lineColor(if (dark) "#141c29" else "#ffffff"),
+                    lineWidth(8f), lineCap("round"), lineJoin("round"))
+        }
+        style.addLayerBelow(base, places.id)
+        style.addLayerBelow(
+            LineLayer("selected-line", "basemap").withSourceLayer(hit.source)
+                .withFilter(filter).withProperties(lineColor(accent), lineWidth(if (area) 2.5f else 4.5f),
+                    lineCap("round"), lineJoin("round")),
+            places.id,
+        )
+    }
+}

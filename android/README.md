@@ -38,4 +38,12 @@ adb shell am instrument -w -e featureId 911878 -e category castle app.rowanmaps.
 
 The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. For another region, supply a packed `featureId` and optionally its expected primary `category` or `name`. Without a feature ID the lookup test is skipped.
 
+## Selecting objects
+
+Tap a marker, label or visible geometry. The bottom panel shows the selected object's name and type. Tap the counter to cycle through overlapping objects, such as a café and its building. Tap empty space, the close button or Back to clear the selection.
+
+Place markers use the packed ID directly. For basemap objects the app resolves the original ID and `osm_type` through Rust. Highlighting follows the selected OSM element across tiles; separate ways with the same street name remain independently selectable.
+
+## Style preview
+
 For the browser preview, put the Saint Petersburg region in `data/ru-saint-petersburg`, run `npm ci --prefix preview`, then `node preview/server.mjs` and open [localhost](http://127.0.0.1:8080/). After changing the POI rules in `preview/places.mjs`, regenerate the shared assets with `node preview/generate.mjs` and run `node preview/check.mjs`.

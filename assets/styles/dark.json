@@ -660,6 +660,21 @@
       ]
     },
     {
+      "id": "infrastructure",
+      "type": "line",
+      "source": "basemap",
+      "source-layer": "infrastructure",
+      "minzoom": 16,
+      "paint": {
+        "line-color": "#848c9b",
+        "line-width": 1.4,
+        "line-dasharray": [
+          3,
+          1.5
+        ]
+      }
+    },
+    {
       "id": "poi-places",
       "type": "symbol",
       "source": "places",

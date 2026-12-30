@@ -73,6 +73,13 @@ export function palette(theme, category) {
   return colors[theme][category];
 }
 
+// Keep native selection pins in sync with the regular map symbols.
+export const markers = Object.fromEntries(places.flatMap(([icon, group, ...values]) =>
+  values.map(value => [value, {
+    icon: `${icon}-circle`, light: palette("light", group)[0], dark: palette("dark", group)[0],
+  }])
+));
+
 export function addPlaces(style, theme) {
   style.layers = style.layers.filter(layer => !layer.id.startsWith("poi-"));
   style.sources = {

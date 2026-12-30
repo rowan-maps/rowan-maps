@@ -66,6 +66,7 @@ android {
 dependencies {
     implementation("androidx.activity:activity-compose:1.11.0")
     implementation("androidx.compose.foundation:foundation:1.9.4")
+    implementation("androidx.compose.animation:animation:1.9.4")
     implementation("org.maplibre.gl:android-sdk-opengl:13.9.0")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")

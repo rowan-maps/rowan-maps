@@ -1,10 +1,11 @@
 import {readFileSync} from "node:fs";
 import assert from "node:assert/strict";
 import {validateStyleMin} from "@maplibre/maplibre-gl-style-spec";
-import {addPlaces, places as categories} from "./places.mjs";
+import {addPlaces, markers, places as categories} from "./places.mjs";
 import {sprite} from "./sprite.mjs";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url));
+assert.deepEqual(JSON.parse(read("assets/places/markers.json")), markers);
 for (const theme of ["light", "dark"]) {
   const installed = JSON.parse(read(`assets/styles/${theme}.json`));
   const style = structuredClone(installed);
@@ -12,6 +13,7 @@ for (const theme of ["light", "dark"]) {
   assert.equal(installed.sprite, `asset://places/${theme}`);
   assert.deepEqual(installed, style, "Regenerate POI layers with node preview/generate.mjs");
   assert.deepEqual(validateStyleMin(style).map(error => error.message), []);
+  assert.ok(style.layers.some(layer => layer["source-layer"] === "infrastructure"));
   const places = style.layers.filter(layer => layer.id.startsWith("poi-"));
   assert.ok(places.length > 0);
   assert.deepEqual(new Set(places.map(layer => layer["source-layer"])), new Set(["places"]));

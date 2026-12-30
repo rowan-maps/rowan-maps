@@ -41,6 +41,7 @@ import org.maplibre.android.maps.Style
 class MainActivity : ComponentActivity() {
     private lateinit var mapView: MapView
     private var message by mutableStateOf<String?>(null)
+    private var selection by mutableStateOf<MapSelection?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -78,6 +79,7 @@ class MainActivity : ComponentActivity() {
             val browser = LocalUriHandler.current
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+                selection?.let { SelectionOverlay(it) }
                 message?.let {
                     BasicText(
                         it,
@@ -137,7 +139,13 @@ class MainActivity : ComponentActivity() {
         mapView.addOnDidFinishLoadingMapListener {
             if (message == null) lifecycleScope.launch(Dispatchers.IO) { region.confirmInstall() }
         }
-        map.setStyle(Style.Builder().fromJson(region.style))
+        map.setStyle(Style.Builder().fromJson(region.style)) { style ->
+            val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+            val picker = MapSelection(map, style, region, lifecycleScope,
+                night == Configuration.UI_MODE_NIGHT_YES, resources.displayMetrics.density)
+            selection = picker
+            map.addOnMapClickListener(picker::tap)
+        }
     }
 
     override fun onStart() {

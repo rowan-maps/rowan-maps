@@ -15,6 +15,7 @@ internal class Region(
     val id: String,
     val bounds: LatLngBounds,
     val style: String,
+    val markers: JSONObject,
     private val directory: File,
     private val reader: NativeRegion,
 ) : Closeable {
@@ -40,6 +41,7 @@ internal fun Context.loadRegion(theme: String): Region? {
     require(slot.matches(Regex("[0-9a-f]{32}"))) { "Invalid region pointer" }
     val directory = File(root, slot)
     val style = JSONObject(assets.open("styles/$theme.json").bufferedReader().use { it.readText() })
+    val markers = JSONObject(assets.open("places/markers.json").bufferedReader().use { it.readText() })
     val sources = style.getJSONObject("sources")
     for (name in listOf("basemap", "places")) {
         val archive = File(directory, "$name.pmtiles")
@@ -49,7 +51,7 @@ internal fun Context.loadRegion(theme: String): Region? {
     try {
         val info = reader.info()
         val bounds = LatLngBounds.from(info.north, info.east, info.south, info.west)
-        return Region(info.regionId, bounds, style.toString(), directory, reader)
+        return Region(info.regionId, bounds, style.toString(), markers, directory, reader)
     } catch (error: Throwable) {
         reader.close()
         throw error
