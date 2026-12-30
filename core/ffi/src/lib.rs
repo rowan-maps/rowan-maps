@@ -1,0 +1,171 @@
+//! Mobile bindings for the offline region reader.
+
+use rowan_features::{Category, FeatureId, GeometryType, OsmType, Position};
+use rowan_region::{Region, format::category_name};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex},
+};
+
+uniffi::setup_scaffolding!();
+
+#[derive(Debug, thiserror::Error, uniffi::Error)]
+pub enum RegionError {
+    #[error("Cannot open region: {reason}")]
+    Open { reason: String },
+    #[error("Invalid Rowan feature ID")]
+    InvalidId,
+    #[error("Cannot read feature: {reason}")]
+    Lookup { reason: String },
+}
+
+#[derive(Clone, uniffi::Record)]
+pub struct RegionInfo {
+    pub region_id: String,
+    pub build_id: String,
+    pub osm_timestamp: Option<i64>,
+    pub west: f64,
+    pub south: f64,
+    pub east: f64,
+    pub north: f64,
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ElementType {
+    Node,
+    Way,
+    Relation,
+}
+
+#[derive(Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum Geometry {
+    Point,
+    Line,
+    Area,
+}
+
+#[derive(uniffi::Record)]
+pub struct Coordinates {
+    pub lon_e7: i32,
+    pub lat_e7: i32,
+}
+
+impl From<Position> for Coordinates {
+    fn from(position: Position) -> Self {
+        Self {
+            lon_e7: position.lon_e7,
+            lat_e7: position.lat_e7,
+        }
+    }
+}
+
+#[derive(uniffi::Record)]
+pub struct PlaceInfo {
+    pub position: Coordinates,
+    pub categories: Vec<String>,
+}
+
+#[derive(uniffi::Record)]
+pub struct FeatureInfo {
+    pub feature_id: i64,
+    pub osm_id: i64,
+    pub osm_type: ElementType,
+    pub osm_version: Option<u32>,
+    pub geometry_type: Geometry,
+    pub position: Option<Coordinates>,
+    pub tags: HashMap<String, String>,
+    pub categories: Vec<String>,
+    pub place: Option<PlaceInfo>,
+}
+
+fn names(categories: Vec<Category>) -> Result<Vec<String>, RegionError> {
+    categories
+        .into_iter()
+        .map(|category| {
+            category_name(category).map_err(|error| RegionError::Lookup {
+                reason: error.to_string(),
+            })
+        })
+        .collect()
+}
+
+/// One handle per installed region. Run open and lookup on a worker thread.
+#[derive(uniffi::Object)]
+pub struct NativeRegion {
+    info: RegionInfo,
+    reader: Mutex<Region>,
+}
+
+#[uniffi::export]
+impl NativeRegion {
+    #[uniffi::constructor]
+    pub fn open(directory: String) -> Result<Arc<Self>, RegionError> {
+        let reader = Region::open(directory).map_err(|error| RegionError::Open {
+            reason: format!("{error:#}"),
+        })?;
+        let manifest = reader.manifest();
+        let [west, south, east, north] = manifest.bounds;
+        let info = RegionInfo {
+            region_id: manifest.region_id.clone(),
+            build_id: manifest.build_id.clone(),
+            osm_timestamp: manifest.osm_timestamp,
+            west,
+            south,
+            east,
+            north,
+        };
+        Ok(Arc::new(Self {
+            info,
+            reader: Mutex::new(reader),
+        }))
+    }
+
+    pub fn info(&self) -> RegionInfo {
+        self.info.clone()
+    }
+
+    /// Accept the packed ID from a places tile. Missing objects return null.
+    pub fn lookup(&self, feature_id: i64) -> Result<Option<FeatureInfo>, RegionError> {
+        let id = FeatureId::from_raw(feature_id).ok_or(RegionError::InvalidId)?;
+        let details = self
+            .reader
+            .lock()
+            .map_err(|_| RegionError::Lookup {
+                reason: "reader unavailable".into(),
+            })?
+            .lookup(id)
+            .map_err(|error| RegionError::Lookup {
+                reason: format!("{error:#}"),
+            })?;
+        let Some(details) = details else {
+            return Ok(None);
+        };
+        let source = id.osm();
+        let place = match details.place {
+            Some(p) => Some(PlaceInfo {
+                position: p.position.into(),
+                categories: names(p.categories)?,
+            }),
+            None => None,
+        };
+        Ok(Some(FeatureInfo {
+            feature_id,
+            osm_id: source.osm_id as i64,
+            osm_type: match source.osm_type {
+                OsmType::Node => ElementType::Node,
+                OsmType::Way => ElementType::Way,
+                OsmType::Relation => ElementType::Relation,
+            },
+            osm_version: details.feature.osm_version,
+            geometry_type: match details.feature.geometry_type {
+                GeometryType::Point => Geometry::Point,
+                GeometryType::Line => Geometry::Line,
+                GeometryType::Area => Geometry::Area,
+            },
+            position: details.position.map(Into::into),
+            tags: details.feature.tags.into_iter().collect(),
+            categories: names(details.categories)?,
+            place,
+        }))
+    }
+}

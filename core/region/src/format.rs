@@ -155,6 +155,13 @@ pub fn category(name: &str) -> Result<Category> {
     ))?)
 }
 
+pub fn category_name(category: Category) -> Result<String> {
+    let serde_json::Value::String(name) = serde_json::to_value(category)? else {
+        anyhow::bail!("expected a string category");
+    };
+    Ok(name)
+}
+
 pub fn catalog_versions(db: &Connection) -> Result<(String, Option<i64>)> {
     let compiler = db.query_row(
         "SELECT value FROM metadata WHERE key='compiler_version'",

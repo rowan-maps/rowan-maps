@@ -113,6 +113,37 @@ fn inconsistent_basemap_fails_after_generation_without_publishing() -> Result<()
 
 #[test]
 #[cfg(unix)]
+fn mobile_bindings_preserve_ids_tags_and_optional_places() -> Result<()> {
+    use rowan_ffi::{ElementType, Geometry, NativeRegion, RegionError};
+    let dir = tempfile::tempdir()?;
+    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let path = dir.path().join("region").to_string_lossy().into_owned();
+    let region = NativeRegion::open(path)?;
+    assert_eq!(region.info().region_id, "basemap");
+    assert!(matches!(region.lookup(7), Err(RegionError::InvalidId)));
+    assert!(region.lookup(4000)?.is_none());
+    let road = region.lookup(40_000_000_005)?.unwrap();
+    assert_eq!(road.osm_id, 10_000_000_001);
+    assert_eq!(road.osm_type, ElementType::Way);
+    assert_eq!(road.geometry_type, Geometry::Line);
+    assert_eq!(road.tags["name:zh-Hant"], "測試");
+    assert!(road.place.is_none());
+    let cafe = region.lookup(40_000_000_013)?.unwrap();
+    assert!(cafe.categories.contains(&"building".into()));
+    assert_eq!(cafe.place.unwrap().categories, ["cafe"]);
+    assert!(cafe.position.is_none());
+    let node = region.lookup(20)?.unwrap();
+    assert_eq!(node.position.unwrap().lon_e7, 303_200_000);
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
 fn reader_opens_compiler_output_and_rejects_mixed_builds() -> Result<()> {
     use rowan_features::{Category, FeatureId, GeometryType};
     use rowan_region::Region;

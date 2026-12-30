@@ -28,6 +28,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
@@ -53,19 +54,23 @@ class MainActivity : ComponentActivity() {
         }
         val night = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val theme = if (night == Configuration.UI_MODE_NIGHT_YES) "dark" else "light"
-        lifecycleScope.launch {
-            val result = withContext(Dispatchers.IO) { runCatching { loadRegion(theme) } }
-            val region = result.getOrElse {
-                Log.e("RowanMaps", "Cannot read region", it)
-                message = "Не удалось прочитать карту. Установите регион заново."
-                return@launch
-            }
-            if (region == null) {
-                message = "Карта не установлена. Установите регион и откройте приложение снова."
-            } else {
-                mapView.getMapAsync { map ->
-                    mapView.doOnLayout { configureMap(map, region) }
+        lifecycleScope.launch(Dispatchers.IO) {
+            val result = runCatching { loadRegion(theme) }
+            // Own the handle here even if the activity is destroyed during open.
+            result.getOrNull().use { region ->
+                withContext(Dispatchers.Main) {
+                    if (region != null) {
+                        mapView.getMapAsync { map ->
+                            mapView.doOnLayout { configureMap(map, region) }
+                        }
+                    } else if (result.isFailure) {
+                        Log.e("RowanMaps", "Cannot read region", result.exceptionOrNull())
+                        message = "Не удалось прочитать карту. Установите регион заново."
+                    } else {
+                        message = "Карта не установлена. Установите регион и откройте приложение снова."
+                    }
                 }
+                if (region != null) awaitCancellation()
             }
         }
 
