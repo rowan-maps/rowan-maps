@@ -36,6 +36,21 @@ impl Cache {
             .cache_dir
             .clone()
             .unwrap_or_else(|| output.with_file_name(".rowan-cache"));
+        // Creating a nested cache would publish an unfinished region directory.
+        let destination = work
+            .canonicalize()?
+            .with_file_name(output.file_name().context("missing output filename")?);
+        let absolute = std::path::absolute(&dir)?;
+        for parent in absolute.ancestors() {
+            if parent.try_exists()? {
+                let resolved = parent.canonicalize()?.join(absolute.strip_prefix(parent)?);
+                ensure!(
+                    !resolved.starts_with(&destination),
+                    "keep the ocean cache outside the output directory"
+                );
+                break;
+            }
+        }
         let source = dir.join(CACHE_FILE);
         let cached = source.try_exists()?;
         ensure!(
@@ -44,10 +59,6 @@ impl Cache {
             source.display()
         );
         fs::create_dir_all(&dir)?;
-        // The temporary working directory is a sibling of the destination.
-        let destination = work
-            .canonicalize()?
-            .with_file_name(output.file_name().context("missing output filename")?);
         let cache_path = if cached {
             source.canonicalize()?
         } else {
