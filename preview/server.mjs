@@ -3,7 +3,9 @@ import {createReadStream, statSync} from "node:fs";
 
 const paths = {
   "/": "preview/index.html",
-  "/spb.pmtiles": "data/maps/spb.pmtiles",
+  "/manifest.json": "data/ru-saint-petersburg/manifest.json",
+  "/basemap.pmtiles": "data/ru-saint-petersburg/basemap.pmtiles",
+  "/places.pmtiles": "data/ru-saint-petersburg/places.pmtiles",
   "/styles/light.json": "assets/styles/light.json",
   "/styles/dark.json": "assets/styles/dark.json",
   "/node_modules/maplibre-gl/dist/maplibre-gl.js": "preview/node_modules/maplibre-gl/dist/maplibre-gl.js",

@@ -22,35 +22,51 @@ const colors = {
   },
 };
 
-// Highest priority first. Shortbread uses "kind" on the public_transport layer.
+// Sprite name, color group and Rowan categories. Visibility comes from rank.
 export const places = [
-  // icon, category, minimum zoom, tag, accepted values
-  ["rail", "transport", 14, "kind", "station", "halt"],
-  ["museum", "culture", 14, "tourism", "museum"],
-  ["theatre", "culture", 14, "amenity", "theatre"],
-  ["monument", "culture", 14, "historic", "monument", "castle"],
-  ["viewpoint", "culture", 14, "tourism", "viewpoint", "attraction"],
-  ["stadium", "outdoors", 14, "leisure", "stadium"],
-  ["hospital", "health", 14, "amenity", "hospital"],
-  ["ferry", "transport", 15, "kind", "ferry_terminal"],
-  ["cinema", "culture", 15, "amenity", "cinema", "arts_centre"],
-  ["grocery", "shop", 15, "shop", "supermarket"],
-  ["pharmacy", "health", 15, "amenity", "pharmacy"],
-  ["cafe", "food", 15, "amenity", "cafe"],
-  ["restaurant", "food", 15, "amenity", "restaurant"],
-  ["lodging", "stay", 15, "tourism", "hotel", "hostel", "guest_house"],
-  ["rail-light", "transport", 16, "kind", "tram_stop"],
-  ["bus", "transport", 16, "kind", "bus_stop", "bus_station"],
-  ["bakery", "food", 16, "shop", "bakery"],
-  ["bar", "food", 16, "amenity", "bar", "pub"],
-  ["fast-food", "food", 16, "amenity", "fast_food"],
-  ["convenience", "shop", 16, "shop", "convenience"],
-  ["fitness-centre", "outdoors", 16, "leisure", "sports_centre", "swimming_pool"],
-  ["doctor", "health", 16, "amenity", "clinic", "doctors"],
-  ["post", "services", 16, "amenity", "post_office"],
-  ["bank", "services", 16, "amenity", "bank", "atm"],
-  ["playground", "outdoors", 17, "leisure", "playground"],
-  ["pitch", "outdoors", 17, "leisure", "pitch"],
+  ["rail", "transport", "railway_station", "railway_halt"],
+  ["rail-metro", "transport", "subway_station", "subway_entrance"],
+  ["airport", "transport", "airport"],
+  ["rail-light", "transport", "tram_stop"],
+  ["bus", "transport", "bus_stop", "bus_station"],
+  ["ferry", "transport", "ferry_terminal"],
+  ["museum", "culture", "museum"],
+  ["theatre", "culture", "theatre"],
+  ["monument", "culture", "monument", "castle"],
+  ["viewpoint", "culture", "viewpoint", "attraction"],
+  ["cinema", "culture", "cinema", "arts_centre"],
+  ["hospital", "health", "hospital"],
+  ["pharmacy", "health", "pharmacy"],
+  ["doctor", "health", "clinic", "doctors"],
+  ["dentist", "health", "dentist"],
+  ["cafe", "food", "cafe"],
+  ["restaurant", "food", "restaurant"],
+  ["bakery", "food", "bakery"],
+  ["bar", "food", "bar", "pub"],
+  ["fast-food", "food", "fast_food"],
+  ["grocery", "shop", "supermarket"],
+  ["convenience", "shop", "convenience_store"],
+  ["shop", "shop", "pickup_point"],
+  ["lodging", "stay", "hotel", "hostel", "guest_house"],
+  ["post", "services", "post_office"],
+  ["bank", "services", "bank", "atm"],
+  ["toilet", "services", "toilets"],
+  ["stadium", "outdoors", "stadium"],
+  ["fitness-centre", "outdoors", "sports_centre", "swimming_pool"],
+  ["playground", "outdoors", "playground"],
+  ["pitch", "outdoors", "pitch"],
+  ["park", "outdoors", "park", "garden"],
+  ["bench", "outdoors", "bench"],
+  ["drinking-water", "outdoors", "drinking_water", "spring"],
+  ["shelter", "outdoors", "shelter", "alpine_hut"],
+  ["picnic-site", "outdoors", "picnic_site", "picnic_table"],
+  ["campsite", "outdoors", "camp_site"],
+  ["bicycle", "transport", "bicycle_parking", "bicycle_repair_station", "bicycle_shop"],
+  ["bicycle-share", "transport", "bicycle_rental"],
+  ["fuel", "transport", "fuel"],
+  ["charging-station", "transport", "charging_station"],
+  ["parking", "transport", "parking", "parking_entrance"],
+  ["car-repair", "services", "car_repair", "car_wash"],
 ];
 
 export function palette(theme, category) {
@@ -59,15 +75,25 @@ export function palette(theme, category) {
 
 export function addPlaces(style, theme) {
   style.layers = style.layers.filter(layer => !layer.id.startsWith("poi-"));
-  const layers = places.map(([icon, category, minzoom, tag, ...values]) => ({
-    id: `poi-${icon}`,
+  style.sources = {
+    basemap: {type: "vector", url: "pmtiles://basemap.pmtiles"},
+    places: {type: "vector", url: "pmtiles://places.pmtiles"},
+  };
+  for (const layer of style.layers) {
+    if (layer.source) layer.source = "basemap";
+  }
+  const byCategory = (value, fallback) => ["match", ["get", "category"],
+    ...places.flatMap(([icon, group, ...categories]) => [categories, value(icon, group)]), fallback];
+  const symbols = {
+    id: "poi-places",
     type: "symbol",
-    source: "spb",
-    "source-layer": tag === "kind" ? "public_transport" : "pois",
-    minzoom,
-    filter: ["in", ["get", tag], ["literal", values]],
+    source: "places",
+    "source-layer": "places",
+    minzoom: 12,
+    filter: ["<=", ["get", "rank"], ["zoom"]],
     layout: {
-      "icon-image": `${icon}-circle`,
+      "symbol-sort-key": ["get", "rank"],
+      "icon-image": ["concat", byCategory(icon => icon, "shop"), "-circle"],
       "icon-size": ["interpolate", ["linear"], ["zoom"], 14, 0.9, 17, 1.1],
       "icon-padding": ["interpolate", ["linear"], ["zoom"], 14, 15, 16, 8, 18, 4],
       "text-field": ["coalesce", ["get", "name"], ""],
@@ -80,13 +106,13 @@ export function addPlaces(style, theme) {
       "text-optional": true,
     },
     paint: {
-      "text-color": palette(theme, category)[1],
+      "text-color": byCategory((_, group) => palette(theme, group)[1], palette(theme, "services")[1]),
       "text-halo-color": theme === "light" ? "#ffffff" : "#202939",
       "text-halo-width": 1.5,
     },
-  }));
+  };
   // MapLibre places the last symbol layers first. Reserve space for street names.
   const labels = style.layers.findIndex(layer => layer.type === "symbol");
-  style.layers.splice(labels, 0, ...layers.reverse());
+  style.layers.splice(labels, 0, symbols);
   style.sprite = `asset://places/${theme}`;
 }

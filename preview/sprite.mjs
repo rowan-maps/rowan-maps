@@ -5,7 +5,7 @@ import {palette, places} from "./places.mjs";
 // Both variants share a 19px box so switching icons preserves label placement.
 const size = 19;
 const icons = places.map(([name, category]) => {
-  const path = new URL(`node_modules/@mapbox/maki/icons/${name}.svg`, import.meta.url);
+  const path = new URL(name === "bench" ? "bench.svg" : `node_modules/@mapbox/maki/icons/${name}.svg`, import.meta.url);
   const svg = readFileSync(path, "utf8");
   return {name, category, shape: svg.slice(svg.indexOf(">", svg.indexOf("<svg")) + 1, svg.indexOf("</svg>"))};
 });
