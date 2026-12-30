@@ -34,6 +34,8 @@ cargo run --locked --release -p map-compiler -- validate --features data/feature
 
 The places archive must match the database's `region_id` and `build_id`. The basemap has no build ID: valid references alone cannot prove that it came from the exact same snapshot.
 
+After installation, use [`rowan-region`](../../core/region/src/lib.rs) for on-demand feature lookups. `Region::open` checks file sizes, headers and build metadata. It skips full-file hashing and tile scans, so validate the package before installing it. A reader keeps one read-only SQLite snapshot; install updates in a new directory and open a new reader.
+
 ## Place tiles
 
 ```sh

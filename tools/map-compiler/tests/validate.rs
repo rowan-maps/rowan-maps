@@ -112,6 +112,18 @@ fn rejects_incorrect_place_bounds() -> Result<()> {
 }
 
 #[test]
+fn rejects_unknown_secondary_place_categories() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = fixture(dir.path())?;
+    points(dir.path(), &[5, 8])?;
+    db.execute(
+        "INSERT INTO extra_categories VALUES(5,1,'unknown_category')",
+        [],
+    )?;
+    validate(dir.path(), Some("unknown_category"))
+}
+
+#[test]
 fn rejects_unreadable_tags_outside_the_place_catalog() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = fixture(dir.path())?;

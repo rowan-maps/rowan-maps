@@ -113,6 +113,49 @@ fn inconsistent_basemap_fails_after_generation_without_publishing() -> Result<()
 
 #[test]
 #[cfg(unix)]
+fn reader_opens_compiler_output_and_rejects_mixed_builds() -> Result<()> {
+    use rowan_features::{Category, FeatureId, GeometryType};
+    use rowan_region::Region;
+    let dir = tempfile::tempdir()?;
+    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let path = dir.path().join("region");
+    let mut region = Region::open(&path)?;
+    assert_eq!(region.manifest().region_id, "basemap");
+    let road = region
+        .lookup(FeatureId::from_raw(40_000_000_005).unwrap())?
+        .unwrap();
+    assert_eq!(road.feature.geometry_type, GeometryType::Line);
+    assert_eq!(road.feature.tags["name:zh-Hant"], "測試");
+    assert_eq!(road.feature.osm_version, Some(1));
+    assert!(road.categories.contains(&Category::Road));
+    assert!(road.place.is_none());
+    let cafe = region
+        .lookup(FeatureId::from_raw(40_000_000_013).unwrap())?
+        .unwrap();
+    assert_eq!(cafe.feature.geometry_type, GeometryType::Area);
+    assert!(cafe.categories.contains(&Category::Building));
+    assert_eq!(cafe.place.unwrap().categories, [Category::Cafe]);
+    assert!(region.lookup(FeatureId::from_raw(4000).unwrap())?.is_none());
+    drop(region);
+    let wal = path.join("features.sqlite-wal");
+    fs::write(&wal, b"not part of the installed package")?;
+    assert!(Region::open(&path).is_err());
+    fs::remove_file(wal)?;
+    let file = path.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    manifest["build_id"] = "different".into();
+    fs::write(&file, serde_json::to_vec(&manifest)?)?;
+    assert!(Region::open(&path).is_err());
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
 fn region_must_be_self_contained() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let result = build_with_way(dir.path(), 10_000_000_003)?;
