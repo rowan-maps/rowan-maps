@@ -157,6 +157,17 @@ fn reader_opens_compiler_output_and_rejects_mixed_builds() -> Result<()> {
     let path = dir.path().join("region");
     let mut region = Region::open(&path)?;
     assert_eq!(region.manifest().region_id, "basemap");
+    let center = rowan_features::Position {
+        lon_e7: 303_200_000,
+        lat_e7: 599_300_000,
+    };
+    let hits = region.search("COF", center, 5)?;
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].feature_id.raw(), 20);
+    assert_eq!(hits[0].name.as_deref(), Some("Coffee"));
+    assert_eq!(hits[0].category, Category::Cafe);
+    assert_eq!(hits[0].position, center);
+    assert_eq!(hits[0].distance_m, 0);
     let road = region
         .lookup(FeatureId::from_raw(40_000_000_005).unwrap())?
         .unwrap();
@@ -182,6 +193,43 @@ fn reader_opens_compiler_output_and_rejects_mixed_builds() -> Result<()> {
     manifest["build_id"] = "different".into();
     fs::write(&file, serde_json::to_vec(&manifest)?)?;
     assert!(Region::open(&path).is_err());
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
+fn legacy_region_gets_the_same_search_without_rewriting_the_catalog() -> Result<()> {
+    use rowan_features::Position;
+    use rowan_region::Region;
+    use sha2::{Digest, Sha256};
+
+    let dir = tempfile::tempdir()?;
+    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let path = dir.path().join("region");
+    let catalog = path.join("features.sqlite");
+    rusqlite::Connection::open(&catalog)?.execute_batch("DROP TABLE search_fts; VACUUM")?;
+    let before = fs::read(&catalog)?;
+    let file = path.join("manifest.json");
+    let mut manifest: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    manifest["files"]["features.sqlite"] = serde_json::json!({
+        "size_bytes": before.len(), "sha256":format!("{:x}",Sha256::digest(&before))
+    });
+    fs::write(file, serde_json::to_vec(&manifest)?)?;
+    validate(&path, None)?;
+    let center = Position {
+        lon_e7: 303_200_000,
+        lat_e7: 599_300_000,
+    };
+    let mut region = Region::open(&path)?;
+    for q in ["co", "coffee"] {
+        assert_eq!(region.search(q, center, 1)?[0].feature_id.raw(), 20);
+    }
+    assert_eq!(fs::read(&catalog)?, before);
     Ok(())
 }
 

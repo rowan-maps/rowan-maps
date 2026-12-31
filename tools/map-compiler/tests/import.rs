@@ -190,6 +190,14 @@ fn sqlite_export_preserves_identity_unnamed_places_and_categories() {
             .unwrap();
     let scalar = |sql| db.query_row(sql, [], |row| row.get::<_, i64>(0)).unwrap();
     assert_eq!(scalar("PRAGMA user_version"), 2);
+    assert_eq!(
+        scalar("SELECT count(*) FROM search_fts"),
+        scalar("SELECT count(DISTINCT key) FROM search_names")
+    );
+    assert_eq!(
+        scalar("SELECT count(*) FROM search_fts WHERE search_fts MATCH 'каф*'"),
+        1
+    );
     assert_eq!(scalar("PRAGMA application_id"), 0x52574E50);
     assert_eq!(
         scalar("SELECT count(*) FROM places WHERE id IN (40,41,42)"),

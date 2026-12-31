@@ -112,6 +112,26 @@ fn rejects_incorrect_place_bounds() -> Result<()> {
 }
 
 #[test]
+fn rejects_catalog_without_the_name_mapping() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = fixture(dir.path())?;
+    points(dir.path(), &[5, 8])?;
+    db.execute_batch("DROP TABLE search_names")?;
+    validate(dir.path(), Some("search_names"))
+}
+
+#[test]
+fn rejects_stale_name_index() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let db = fixture(dir.path())?;
+    points(dir.path(), &[5, 8])?;
+    db.execute("INSERT INTO search_names VALUES('first',5)", [])?;
+    rowan_region::format::build_name_index(&db)?;
+    db.execute("UPDATE search_names SET key='second'", [])?;
+    validate(dir.path(), Some("search_fts"))
+}
+
+#[test]
 fn rejects_unknown_secondary_place_categories() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let db = fixture(dir.path())?;

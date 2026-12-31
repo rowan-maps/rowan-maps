@@ -86,6 +86,18 @@ cargo run --locked --release -p map-compiler -- export --all-features --input da
 
 By default, `export` writes one row per place with a display point and ordered categories. `export --all-features` instead includes tagged nodes, tagged ways and `multipolygon` or `boundary` relations from the entire extract. It retains objects that cross the region boundary, objects with no recognized category (`categories: []`) and metadata from incomplete areas. `geometry_type` is inferred from the source element, closure and tags, without validating or assembling polygons. Only nodes include coordinates. The file does not contain editable topology.
 
+## Offline name search
+
+`rowan_region::Region::search(query, center, limit)` matches word prefixes in any order within a single name or alias. It requires at least two letters or digits across the query. Case, whitespace and Russian `ё`/`е` are normalized. For example, `гос эрм`, `эрм гос` and `Hermitage` can all find the State Hermitage Museum. The input is plain text, not an FTS query.
+
+Try a query from the center of the region (output: name or matching key, primary category, distance in meters, packed feature ID):
+
+```sh
+cargo run --locked --release -p rowan-region --example search -- data/ru-saint-petersburg "михайл зам"
+```
+
+The reader ranks every matching place by text quality and category importance, then by great-circle distance from `center` and feature ID. The result limit applies after ranking. Multiple aliases of the same feature yield a single hit. Pass the current map center as `rowan_features::Position` and use the returned `feature_id` with `Region::lookup` for details.
+
 ## SQLite format
 
 The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) and `user_version = 2`. Regenerate version 1 databases from the source PBF: the old catalog lacks non-place features. Open the completed file read-only. The compiler builds a temporary database beside the destination, compacts it and checks integrity and foreign keys before replacing the output.
@@ -96,6 +108,7 @@ The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) 
 - `places.id` references `features.id`. Each catalog entry has a display point, a primary category and the original `name` or `NULL`. All coordinates use degrees × 10⁷. Non-catalog categories can be recovered with `rowan_features::classify` on the decoded tags.
 - `extra_categories` stores additional categories in rank order, starting at 1.
 - `search_names` indexes normalized names, aliases, brands and operators. Use `rowan_features::search_key` to normalize queries. A single key may refer to many places.
+- `search_fts` is an optional FTS5 dictionary with one row per distinct `search_names.key`, inserted in key order. The compiler builds and checks it once per region. On older v2 maps the first search builds a temporary index for the open connection. The installed files and their checksums stay unchanged.
 
 Look up a feature by ID without requiring a catalog entry:
 

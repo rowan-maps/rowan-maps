@@ -155,6 +155,28 @@ pub fn category(name: &str) -> Result<Category> {
     ))?)
 }
 
+/// Build one FTS document per distinct alias. The compiler calls this in its
+/// import transaction; readers of older v2 packages use a private temp table.
+pub fn build_name_index(db: &Connection) -> Result<()> {
+    let schema = if db.is_readonly(rusqlite::MAIN_DB)? {
+        "temp"
+    } else {
+        "main"
+    };
+    // Keep token positions: SQLite's Unicode tables can split a Rust word
+    // into a phrase, which FTS5 cannot query with detail=none.
+    db.execute_batch(&format!(
+        "CREATE VIRTUAL TABLE {schema}.search_fts USING fts5(
+             key, columnsize=0, tokenize=\"unicode61 remove_diacritics 0 categories 'L* N* M* Co'\"
+         );
+         INSERT INTO {schema}.search_fts(key)
+             SELECT DISTINCT key FROM main.search_names ORDER BY key;
+         INSERT INTO {schema}.search_fts(search_fts) VALUES('optimize');
+         INSERT INTO {schema}.search_fts(search_fts) VALUES('integrity-check');"
+    ))?;
+    Ok(())
+}
+
 pub fn category_name(category: Category) -> Result<String> {
     let serde_json::Value::String(name) = serde_json::to_value(category)? else {
         anyhow::bail!("expected a string category");
