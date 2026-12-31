@@ -1,5 +1,7 @@
 //! Mobile bindings for the offline region reader.
 
+mod card;
+pub use card::*;
 use rowan_features::{Category, FeatureId, GeometryType, OsmId, OsmType, Position};
 use rowan_region::{Region, format::category_name};
 use std::{
@@ -89,6 +91,7 @@ pub struct FeatureInfo {
     pub geometry_type: Geometry,
     pub position: Option<Coordinates>,
     pub tags: HashMap<String, String>,
+    pub card: CardInfo,
     pub categories: Vec<String>,
     pub place: Option<PlaceInfo>,
 }
@@ -156,6 +159,13 @@ impl NativeRegion {
             return Ok(None);
         };
         let source = id.osm();
+        let mut card = describe(&details.feature.tags);
+        if card.hours.is_some() && card.timezone.is_none() {
+            card.timezone = details
+                .position
+                .or_else(|| details.place.as_ref().map(|p| p.position))
+                .and_then(local_timezone);
+        }
         let place = match details.place {
             Some(p) => Some(PlaceInfo {
                 position: p.position.into(),
@@ -178,6 +188,7 @@ impl NativeRegion {
                 GeometryType::Area => Geometry::Area,
             },
             position: details.position.map(Into::into),
+            card,
             tags: details.feature.tags.into_iter().collect(),
             categories: names(details.categories)?,
             place,
