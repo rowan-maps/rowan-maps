@@ -17,8 +17,6 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -39,7 +37,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -125,23 +123,19 @@ internal fun SelectionOverlay(picker: MapSelection) {
                 if (multiple) key(picker.options) {
                     Column(
                         Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
-                            .heightIn(max = listHeight).verticalScroll(rememberScrollState()).selectableGroup(),
+                            .heightIn(max = listHeight).verticalScroll(rememberScrollState()),
                     ) {
                         for (option in picker.options) {
                             val active = option === selected
                             val accent = Color(option.color)
-                            Row(
+                            ObjectLabel(
+                                option, ink,
                                 Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
                                     .background(if (active) accent.copy(alpha = 0.14f) else Color.Transparent)
-                                    .selectable(active, role = Role.RadioButton) { picker.select(option) }
+                                    .clickable(onClickLabel = "Показать на карте") { picker.select(option) }
+                                    .semantics { this.selected = active }
                                     .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                ObjectLabel(option, ink, Modifier.weight(1f))
-                                if (active) {
-                                    BasicText("✓", style = TextStyle(lerp(ink, accent, 0.7f), 20.sp, FontWeight.Bold))
-                                }
-                            }
+                            )
                         }
                     }
                 }
@@ -152,7 +146,7 @@ internal fun SelectionOverlay(picker: MapSelection) {
 
 @Composable
 private fun ObjectLabel(option: Selection, ink: Color, modifier: Modifier) {
-    Column(modifier) {
+    Column(modifier, verticalArrangement = Arrangement.Center) {
         BasicText(
             option.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
             style = TextStyle(ink, 17.sp, FontWeight.SemiBold),
