@@ -30,7 +30,6 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
@@ -60,7 +59,10 @@ internal fun SelectionOverlay(picker: MapSelection) {
             modifier = Modifier.fillMaxSize(),
             targetState = selected?.takeIf { it.hit.shape == Shape.POINT },
             contentKey = { it?.feature?.featureId },
-            transitionSpec = { fadeIn(tween(110)) togetherWith fadeOut(tween(130)) },
+            // Screen coordinates must not move when the target becomes empty.
+            transitionSpec = {
+                (fadeIn(tween(110)) togetherWith fadeOut(tween(100, delayMillis = 110))).using(null)
+            },
             label = "Place selection",
         ) { point ->
             if (point != null) {
@@ -210,26 +212,29 @@ private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface
         // on the map coordinate. The dot marks the exact location.
         Box(
             Modifier.offset { IntOffset(x - 18.dp.roundToPx(), y - 46.dp.roundToPx()) }
-                .size(36.dp, 46.dp).graphicsLayer {
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                    scaleX = scale
-                    scaleY = scale
-                    translationY = 28.dp.toPx() * scale * (1f - progress)
-                }.then(gestures),
+                .size(36.dp, 46.dp).then(gestures),
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = size.width / 2
+                val base = size.height - 13.dp.toPx() * progress
                 drawPath(Path().apply {
-                    moveTo(center - 8.dp.toPx(), 33.dp.toPx())
-                    lineTo(center, 43.dp.toPx())
-                    lineTo(center + 8.dp.toPx(), 33.dp.toPx())
+                    moveTo(center - 8.dp.toPx() * progress, base)
+                    lineTo(center, size.height - 3.dp.toPx() * progress)
+                    lineTo(center + 8.dp.toPx() * progress, base)
                     close()
                 }, color, alpha = progress)
                 val tip = Offset(center, size.height)
                 drawCircle(surface, 3.5.dp.toPx(), tip, progress)
                 drawCircle(color, 2.5.dp.toPx(), tip, progress)
             }
-            Box(Modifier.size(36.dp).shadow(3.dp, CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(36.dp).graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = 28.dp.toPx() * (1f - progress)
+                }.shadow(3.dp, CircleShape).background(color),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (point.icon != null) {
                     Image(point.icon.asImageBitmap(), null, Modifier.size(36.dp).clip(CircleShape).graphicsLayer {
                         scaleX = 1.17f
