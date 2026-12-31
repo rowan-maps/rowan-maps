@@ -67,8 +67,6 @@ private val backgroundFills = setOf("land", "sites", "water_polygons")
 internal class Selection(
     val hit: Hit,
     val feature: FeatureInfo,
-    val index: Int,
-    val count: Int,
     val color: Int,
     val icon: Bitmap?,
 ) {
@@ -87,7 +85,8 @@ internal class MapSelection(
 ) {
     var selected by mutableStateOf<Selection?>(null)
         private set
-    private var hits = emptyList<Hit>()
+    var options by mutableStateOf(emptyList<Selection>())
+        private set
     private var request: Job? = null
     private val places = checkNotNull(style.getLayerAs<SymbolLayer>("poi-places"))
     private val placeSource = checkNotNull(style.getSourceAs<VectorSource>("places"))
@@ -133,8 +132,17 @@ internal class MapSelection(
             }
             if (!inspectAll && candidates.isNotEmpty()) break
         }
-        hits = orderedHits(candidates, inspectAll, hasSelection = selected != null)
-        if (hits.isEmpty()) clear() else select(0)
+        val hits = orderedHits(candidates, inspectAll, hasSelection = selected != null)
+        request?.cancel()
+        if (hits.isEmpty()) {
+            clear()
+        } else {
+            request = scope.launch {
+                options = hits.mapNotNull { load(it) }
+                val first = options.firstOrNull()
+                if (first == null) clear() else show(first)
+            }
+        }
         return true
     }
 
@@ -154,37 +162,37 @@ internal class MapSelection(
         return Hit(raw, source, shape, location, type)
     }
 
-    fun select(index: Int) {
-        val hit = hits.getOrNull(index) ?: return
+    private suspend fun load(hit: Hit): Selection? {
+        val feature = try {
+            val id = if (hit.osmType == null) hit.tileId else osmFeatureId(hit.osmType, hit.tileId)
+            id?.let { region.lookup(it) }
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            Log.e("RowanMaps", "Cannot read ${hit.source}/${hit.tileId}", error)
+            null
+        } ?: return null
+        val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.source == "places" }
+        val marker = category?.let(region.markers::optJSONObject)
+        val color = marker?.getString(if (dark) "dark" else "light") ?: accent
+        return Selection(hit, feature, color.toColorInt(), marker?.let { style.getImage(it.getString("icon")) })
+    }
+
+    fun select(option: Selection) {
+        if (option !in options) return
         request?.cancel()
-        request = scope.launch {
-            val feature = try {
-                // Only cross the native boundary for the chosen candidate.
-                val id = if (hit.osmType == null) hit.tileId else osmFeatureId(hit.osmType, hit.tileId)
-                id?.let { region.lookup(it) }
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (error: Exception) {
-                Log.e("RowanMaps", "Cannot read ${hit.source}/${hit.tileId}", error)
-                null
-            }
-            if (feature == null) {
-                clear()
-                return@launch
-            }
-            resetStyle()
-            val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.source == "places" }
-            val marker = category?.let(region.markers::optJSONObject)
-            val color = marker?.getString(if (dark) "dark" else "light") ?: accent
-            if (hit.shape != Shape.POINT) highlight(hit, feature)
-            selected = Selection(hit, feature, index, hits.size, color.toColorInt(),
-                marker?.let { style.getImage(it.getString("icon")) })
-        }
+        show(option)
+    }
+
+    private fun show(option: Selection) {
+        resetStyle()
+        if (option.hit.shape != Shape.POINT) highlight(option.hit, option.feature)
+        selected = option
     }
 
     fun clear() {
         request?.cancel()
-        hits = emptyList()
+        options = emptyList()
         resetStyle()
         selected = null
     }

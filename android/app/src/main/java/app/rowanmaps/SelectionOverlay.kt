@@ -16,9 +16,13 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,6 +39,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -90,44 +95,70 @@ internal fun SelectionOverlay(picker: MapSelection) {
                     map.easeCamera(CameraUpdateFactory.newLatLng(center), 240)
                 }
             }
-            Row(
+            val listHeight = maxHeight * 0.4f
+            Column(
                 Modifier.align(Alignment.BottomCenter).fillMaxWidth()
                     .onSizeChanged { panelHeight = it.height }
                     .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 40.dp)
                     .shadow(6.dp, RoundedCornerShape(20.dp)).background(surface)
-                    .pointerInput(Unit) { detectTapGestures { } }
-                    .padding(start = 18.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .pointerInput(Unit) { detectTapGestures { } },
             ) {
-                Column(Modifier.weight(1f)) {
-                    BasicText(
-                        selected.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                        style = TextStyle(ink, 17.sp, FontWeight.SemiBold),
-                    )
-                    if (selected.title != selected.kind) {
-                        BasicText(selected.kind, style = TextStyle(ink.copy(alpha = 0.7f), 14.sp))
+                val multiple = picker.options.size > 1
+                Row(
+                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (multiple) {
+                        BasicText("Объекты в этой точке", Modifier.weight(1f),
+                            style = TextStyle(ink, 17.sp, FontWeight.SemiBold))
+                    } else {
+                        ObjectLabel(selected, ink, Modifier.weight(1f).padding(vertical = 4.dp))
                     }
-                }
-                if (selected.count > 1) {
                     Box(
-                        Modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(12.dp))
-                            .clickable(onClickLabel = "Следующий объект") {
-                                picker.select((selected.index + 1) % selected.count)
-                            }.padding(horizontal = 12.dp),
+                        Modifier.size(48.dp).clip(CircleShape).clickable { picker.clear() }
+                            .semantics { contentDescription = "Закрыть" },
                         contentAlignment = Alignment.Center,
                     ) {
-                        BasicText("${selected.index + 1} из ${selected.count}  ›",
-                            style = TextStyle(ink, 14.sp, FontWeight.Medium))
+                        BasicText("×", style = TextStyle(ink, 25.sp))
                     }
                 }
-                Box(
-                    Modifier.size(48.dp).clip(CircleShape).clickable { picker.clear() }
-                        .semantics { contentDescription = "Закрыть" },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    BasicText("×", style = TextStyle(ink, 25.sp))
+                if (multiple) key(picker.options) {
+                    Column(
+                        Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+                            .heightIn(max = listHeight).verticalScroll(rememberScrollState()).selectableGroup(),
+                    ) {
+                        for (option in picker.options) {
+                            val active = option === selected
+                            val accent = Color(option.color)
+                            Row(
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
+                                    .background(if (active) accent.copy(alpha = 0.14f) else Color.Transparent)
+                                    .selectable(active, role = Role.RadioButton) { picker.select(option) }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                ObjectLabel(option, ink, Modifier.weight(1f))
+                                if (active) {
+                                    BasicText("✓", style = TextStyle(lerp(ink, accent, 0.7f), 20.sp, FontWeight.Bold))
+                                }
+                            }
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ObjectLabel(option: Selection, ink: Color, modifier: Modifier) {
+    Column(modifier) {
+        BasicText(
+            option.title, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            style = TextStyle(ink, 17.sp, FontWeight.SemiBold),
+        )
+        if (option.title != option.kind) {
+            BasicText(option.kind, style = TextStyle(ink.copy(alpha = 0.7f), 14.sp))
         }
     }
 }
