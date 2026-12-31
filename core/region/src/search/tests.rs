@@ -127,18 +127,18 @@ fn prefer_primary_matches_and_keep_the_best_alias() -> Result<()> {
         "Hotel",
         "hotel",
         CENTER.lon_e7,
-        &["art cafe", "cafe"],
+        &["art java", "java"],
     )?;
-    add(&db, 8, "Cafe", "cafe", CENTER.lon_e7 + 500, &["a cafe"])?;
-    add(&db, 12, "Cafe Terrace", "cafe", CENTER.lon_e7, &[])?;
+    add(&db, 8, "Java", "cafe", CENTER.lon_e7 + 500, &["a java"])?;
+    add(&db, 12, "Java Terrace", "cafe", CENTER.lon_e7, &[])?;
     format::build_name_index(&db)?;
-    let hits = search(&mut db, "cafe", CENTER, 3)?;
+    let hits = search(&mut db, "java", CENTER, 3)?;
     assert_eq!(
         hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>(),
         [8, 4, 12]
     );
-    assert_eq!(hits[0].matched_key, "cafe");
-    assert_eq!(hits[1].matched_key, "cafe");
+    assert_eq!(hits[0].matched_key, "java");
+    assert_eq!(hits[1].matched_key, "java");
     assert_eq!(hits[1].name.as_deref(), Some("Hotel"));
     Ok(())
 }
@@ -212,5 +212,126 @@ fn rank_before_limiting_and_break_ties_by_id() -> Result<()> {
         ..CENTER
     };
     assert_eq!(search(&mut db, "Ozon", moved, 1)?[0].feature_id.raw(), 4);
+    Ok(())
+}
+
+#[test]
+fn synonyms_find_nearby_unnamed_places_before_limiting() -> Result<()> {
+    let mut db = fixture()?;
+    for (id, lon) in [(4, CENTER.lon_e7 + 100_000), (8, CENTER.lon_e7)] {
+        add(&db, id, "Bench", "bench", lon, &[])?;
+    }
+    db.execute_batch("DELETE FROM search_names; UPDATE places SET name=NULL;")?;
+    format::build_name_index(&db)?;
+    for q in ["Скамейка", "лавочки", "bench", "benches"] {
+        let hits = search(&mut db, q, CENTER, 1)?;
+        assert_eq!(hits.len(), 1, "{q}");
+        assert_eq!(hits[0].feature_id.raw(), 8);
+        assert!(hits[0].name.is_none());
+    }
+    let moved = Position {
+        lon_e7: CENTER.lon_e7 + 100_000,
+        ..CENTER
+    };
+    assert_eq!(search(&mut db, "лавочка", moved, 1)?[0].feature_id.raw(), 4);
+    Ok(())
+}
+
+#[test]
+fn category_and_name_use_secondary_categories_in_both_word_orders() -> Result<()> {
+    let mut db = fixture()?;
+    add(
+        &db,
+        4,
+        "Север",
+        "bakery",
+        CENTER.lon_e7 + 500,
+        &["Sever", "Север-Метрополь"],
+    )?;
+    db.execute("INSERT INTO extra_categories VALUES(4,1,'cafe')", [])?;
+    add(&db, 8, "Север", "hotel", CENTER.lon_e7, &[])?;
+    add(&db, 12, "Юг", "cafe", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    for q in ["кафе север", "север кофейня", "Coffee Shop Sev", "кофе сев"]
+    {
+        let hits = search(&mut db, q, CENTER, 10)?;
+        assert_eq!(hits.len(), 1, "{q}");
+        assert_eq!(hits[0].feature_id.raw(), 4);
+        assert_eq!(hits[0].category, Category::Bakery);
+    }
+    for q in ["кафе", "кофе", "поесть", "food"] {
+        let hits = search(&mut db, q, CENTER, 10)?;
+        assert_eq!(
+            hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>(),
+            [12, 4],
+            "{q}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn category_filter_matches_an_operator_but_not_other_bank_facilities() -> Result<()> {
+    let mut db = fixture()?;
+    add(&db, 4, "Сбербанк", "bank", CENTER.lon_e7, &[])?;
+    add(&db, 8, "Сбербанк", "atm", CENTER.lon_e7, &["ПАО Сбербанк"])?;
+    db.execute("UPDATE places SET name=NULL WHERE id=8", [])?;
+    add(&db, 12, "Другой банк", "atm", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    for q in ["банкомат сбер", "ATM СБЕР", "cash machine сбер"] {
+        let hits = search(&mut db, q, CENTER, 10)?;
+        assert_eq!(hits.len(), 1, "{q}");
+        assert_eq!(hits[0].feature_id.raw(), 8);
+        assert_eq!(hits[0].matched_key, "сбербанк");
+    }
+    Ok(())
+}
+
+#[test]
+fn category_words_remain_searchable_as_names() -> Result<()> {
+    let mut db = fixture()?;
+    add(&db, 4, "Аптека", "restaurant", CENTER.lon_e7, &[])?;
+    add(&db, 8, "Здоровье", "pharmacy", CENTER.lon_e7, &[])?;
+    add(&db, 12, "Аптека", "pharmacy", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    let hits = search(&mut db, "аптека", CENTER, 10)?;
+    let mut ids = hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>();
+    ids.sort_unstable();
+    assert_eq!(ids, [4, 8, 12]);
+    assert!(search(&mut db, "аптекам", CENTER, 10)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn rank_category_by_distance_but_preserve_complete_landmark_names() -> Result<()> {
+    let mut db = fixture()?;
+    add(&db, 4, "Музей кофе", "museum", CENTER.lon_e7, &[])?;
+    add(&db, 8, "Кофе", "cafe", CENTER.lon_e7 + 100_000, &[])?;
+    add(&db, 12, "Север", "cafe", CENTER.lon_e7 + 1000, &[])?;
+    add(&db, 16, "Русский Левша", "museum", CENTER.lon_e7, &[])?;
+    add(
+        &db,
+        20,
+        "Русский музей",
+        "museum",
+        CENTER.lon_e7 + 100_000,
+        &[],
+    )?;
+    add(&db, 24, "Сбер", "atm", CENTER.lon_e7 + 100_000, &[])?;
+    add(&db, 28, "Сбербанк", "atm", CENTER.lon_e7, &[])?;
+    db.execute("UPDATE places SET name=NULL WHERE id=28", [])?;
+    format::build_name_index(&db)?;
+    for (query, id) in [
+        ("кофе", 12),
+        ("музей русск", 20),
+        ("русский музей", 20),
+        ("банкомат сбер", 28),
+    ] {
+        assert_eq!(
+            search(&mut db, query, CENTER, 1)?[0].feature_id.raw(),
+            id,
+            "{query}"
+        );
+    }
     Ok(())
 }

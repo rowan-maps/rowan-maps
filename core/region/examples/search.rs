@@ -1,4 +1,4 @@
-//! Try the name search from the center of an installed region.
+//! Search by name, category or both from the center of an installed region.
 use anyhow::{Context, Result};
 use rowan_features::Position;
 use rowan_region::Region;
