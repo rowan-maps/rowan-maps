@@ -17,6 +17,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
@@ -29,16 +30,12 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -55,13 +52,17 @@ internal fun SelectionOverlay(picker: MapSelection) {
     val selected = picker.selected
     val surface = if (picker.dark) Color(0xff202939) else Color.White
     val ink = if (picker.dark) Color(0xffedf2fa) else Color(0xff202939)
-    BackHandler(enabled = selected != null) { picker.clear() }
+    val listScroll = key(picker.options) { rememberScrollState() }
+    BackHandler(enabled = selected != null) { picker.back() }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         AnimatedContent(
             modifier = Modifier.fillMaxSize(),
             targetState = selected?.takeIf { it.hit.shape == Shape.POINT },
             contentKey = { it?.feature?.featureId },
-            transitionSpec = { fadeIn(tween(110)) togetherWith fadeOut(tween(130)) },
+            // Screen coordinates must not move when the target becomes empty.
+            transitionSpec = {
+                (fadeIn(tween(110)) togetherWith fadeOut(tween(100, delayMillis = 110))).using(null)
+            },
             label = "Place selection",
         ) { point ->
             if (point != null) {
@@ -71,7 +72,7 @@ internal fun SelectionOverlay(picker: MapSelection) {
                 Pin(picker, point, progress, surface, ink)
             }
         }
-        if (selected != null) {
+        if (selected != null) key(selected, picker.showingList) {
             var panelHeight by remember { mutableIntStateOf(0) }
             val height = constraints.maxHeight
             val width = constraints.maxWidth
@@ -84,7 +85,8 @@ internal fun SelectionOverlay(picker: MapSelection) {
                 val p = map.projection.toScreenLocation(selected.anchor)
                 val margin = with(density) { (if (pin) 21.dp else 12.dp).toPx() }
                 val minY = top + with(density) { (if (pin) 64.dp else 12.dp).toPx() }
-                val maxY = height - panelHeight - margin
+                val bottom = if (picker.showingList) margin else with(density) { 43.dp.toPx() }
+                val maxY = height - panelHeight - bottom
                 if (minY > maxY || width < 2 * margin) return@LaunchedEffect
                 val dx = p.x - p.x.coerceIn(margin, width - margin)
                 val dy = p.y - p.y.coerceIn(minY, maxY)
@@ -93,51 +95,57 @@ internal fun SelectionOverlay(picker: MapSelection) {
                     map.easeCamera(CameraUpdateFactory.newLatLng(center), 240)
                 }
             }
-            val listHeight = maxHeight * 0.4f
-            Column(
-                Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                    .onSizeChanged { panelHeight = it.height }
-                    .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 40.dp)
-                    .shadow(6.dp, RoundedCornerShape(20.dp)).background(surface)
-                    .pointerInput(Unit) { detectTapGestures { } },
-            ) {
-                val multiple = picker.options.size > 1
+            if (picker.showingList) {
+                ObjectList(picker, surface, ink, listScroll) { panelHeight = it }
+            } else {
+                ObjectCard(picker, selected, surface, ink) { panelHeight = it }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoxWithConstraintsScope.ObjectList(
+    picker: MapSelection,
+    surface: Color,
+    ink: Color,
+    scroll: ScrollState,
+    onHeight: (Int) -> Unit,
+) {
+    val listHeight = maxHeight * 0.4f
+    Column(
+        Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+            .onSizeChanged { onHeight(it.height) }
+            .navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = 40.dp)
+            .shadow(6.dp, RoundedCornerShape(20.dp)).background(surface)
+            .pointerInput(Unit) { detectTapGestures { } },
+    ) {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            BasicText("Объекты в этой точке", Modifier.weight(1f),
+                style = TextStyle(ink, 17.sp, FontWeight.SemiBold))
+            CardButton("Закрыть", Glyph.Close, ink, picker::clear)
+        }
+        Column(
+            Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+                .heightIn(max = listHeight).verticalScroll(scroll),
+        ) {
+            for (option in picker.options) {
                 Row(
-                    Modifier.fillMaxWidth().padding(start = 18.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
+                    Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
+                        .clickable(onClickLabel = "Открыть карточку") { picker.select(option) }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    if (multiple) {
-                        BasicText("Объекты в этой точке", Modifier.weight(1f),
-                            style = TextStyle(ink, 17.sp, FontWeight.SemiBold))
+                    if (option.icon != null) {
+                        Image(option.icon.asImageBitmap(), null, Modifier.size(30.dp))
                     } else {
-                        ObjectLabel(selected, ink, Modifier.weight(1f).padding(vertical = 4.dp))
+                        CardIcon(Glyph.Pin, ink.copy(alpha = 0.65f))
                     }
-                    Box(
-                        Modifier.size(48.dp).clip(CircleShape).clickable { picker.clear() }
-                            .semantics { contentDescription = "Закрыть" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        BasicText("×", style = TextStyle(ink, 25.sp))
-                    }
-                }
-                if (multiple) key(picker.options) {
-                    Column(
-                        Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
-                            .heightIn(max = listHeight).verticalScroll(rememberScrollState()),
-                    ) {
-                        for (option in picker.options) {
-                            val active = option === selected
-                            val accent = Color(option.color)
-                            ObjectLabel(
-                                option, ink,
-                                Modifier.fillMaxWidth().heightIn(min = 56.dp).clip(RoundedCornerShape(12.dp))
-                                    .background(if (active) accent.copy(alpha = 0.14f) else Color.Transparent)
-                                    .clickable(onClickLabel = "Показать на карте") { picker.select(option) }
-                                    .semantics { this.selected = active }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                            )
-                        }
-                    }
+                    ObjectLabel(option, ink, Modifier.weight(1f).padding(horizontal = 12.dp))
+                    CardIcon(Glyph.Next, ink.copy(alpha = 0.65f))
                 }
             }
         }
@@ -204,26 +212,29 @@ private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface
         // on the map coordinate. The dot marks the exact location.
         Box(
             Modifier.offset { IntOffset(x - 18.dp.roundToPx(), y - 46.dp.roundToPx()) }
-                .size(36.dp, 46.dp).graphicsLayer {
-                    transformOrigin = TransformOrigin(0.5f, 1f)
-                    scaleX = scale
-                    scaleY = scale
-                    translationY = 28.dp.toPx() * scale * (1f - progress)
-                }.then(gestures),
+                .size(36.dp, 46.dp).then(gestures),
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = size.width / 2
+                val base = size.height - 13.dp.toPx() * progress
                 drawPath(Path().apply {
-                    moveTo(center - 8.dp.toPx(), 33.dp.toPx())
-                    lineTo(center, 43.dp.toPx())
-                    lineTo(center + 8.dp.toPx(), 33.dp.toPx())
+                    moveTo(center - 8.dp.toPx() * progress, base)
+                    lineTo(center, size.height - 3.dp.toPx() * progress)
+                    lineTo(center + 8.dp.toPx() * progress, base)
                     close()
                 }, color, alpha = progress)
                 val tip = Offset(center, size.height)
                 drawCircle(surface, 3.5.dp.toPx(), tip, progress)
                 drawCircle(color, 2.5.dp.toPx(), tip, progress)
             }
-            Box(Modifier.size(36.dp).shadow(3.dp, CircleShape).background(color), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.size(36.dp).graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    translationY = 28.dp.toPx() * (1f - progress)
+                }.shadow(3.dp, CircleShape).background(color),
+                contentAlignment = Alignment.Center,
+            ) {
                 if (point.icon != null) {
                     Image(point.icon.asImageBitmap(), null, Modifier.size(36.dp).clip(CircleShape).graphicsLayer {
                         scaleX = 1.17f

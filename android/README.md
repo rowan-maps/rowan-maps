@@ -40,7 +40,11 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 ## Selecting objects
 
-Tap a marker, label or visible geometry to select one object. Long-press the map or the selected pin to see overlapping objects, such as a café and its building, in a vertical list. Tap any row to highlight it on the map. Tap empty space, the close button or Back to clear the selection.
+Tap a marker, label or visible geometry to open a card. It initially uses up to 55% of the screen. Swipe up to expand it and scroll through the details. Long-press the map or the selected pin to list overlapping objects, such as a café and its building. Tap a row to open the corresponding card; Back returns to the list. Tap the close button to clear the selection.
+
+Cards show the available OSM information, including a collapsible section with original tags. Bookmarks are stored locally by packed feature ID in app preferences, separately from region files. Calling, email, web links and sharing use Android's system handlers.
+
+Opening hours use the object's `timezone` when present, otherwise an offline estimate from its coordinates. Near time zone boundaries the estimate can be imprecise. When the time zone or schedule cannot be resolved, including holiday and solar-time rules, the card displays the source expression without a live status. Time zone data: [μTZ](https://github.com/docwilco/utz), derived from [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) (© OpenStreetMap contributors, ODbL) and simplified using [GHS-POP R2023A](https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php) (European Commission JRC, CC BY 4.0).
 
 Place markers use the packed ID directly. For basemap objects the app resolves the original ID and `osm_type` through Rust. Highlighting follows the selected OSM element across tiles; separate ways with the same street name remain independently selectable.
 

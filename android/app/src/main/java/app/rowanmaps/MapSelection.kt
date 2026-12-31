@@ -87,6 +87,8 @@ internal class MapSelection(
         private set
     var options by mutableStateOf(emptyList<Selection>())
         private set
+    var showingList by mutableStateOf(false)
+        private set
     private var request: Job? = null
     private val places = checkNotNull(style.getLayerAs<SymbolLayer>("poi-places"))
     private val placeSource = checkNotNull(style.getSourceAs<VectorSource>("places"))
@@ -139,6 +141,7 @@ internal class MapSelection(
         } else {
             request = scope.launch {
                 options = hits.mapNotNull { load(it) }
+                showingList = options.size > 1
                 val first = options.firstOrNull()
                 if (first == null) clear() else show(first)
             }
@@ -172,7 +175,7 @@ internal class MapSelection(
             Log.e("RowanMaps", "Cannot read ${hit.source}/${hit.tileId}", error)
             null
         } ?: return null
-        val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.source == "places" }
+        val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.shape == Shape.POINT }
         val marker = category?.let(region.markers::optJSONObject)
         val color = marker?.getString(if (dark) "dark" else "light") ?: accent
         return Selection(hit, feature, color.toColorInt(), marker?.let { style.getImage(it.getString("icon")) })
@@ -181,7 +184,13 @@ internal class MapSelection(
     fun select(option: Selection) {
         if (option !in options) return
         request?.cancel()
+        showingList = false
         show(option)
+    }
+
+    fun back() {
+        request?.cancel()
+        if (!showingList && options.size > 1) showingList = true else clear()
     }
 
     private fun show(option: Selection) {
@@ -193,6 +202,7 @@ internal class MapSelection(
     fun clear() {
         request?.cancel()
         options = emptyList()
+        showingList = false
         resetStyle()
         selected = null
     }

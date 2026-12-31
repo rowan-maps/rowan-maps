@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -76,7 +77,6 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
-            val browser = LocalUriHandler.current
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
                 selection?.let { SelectionOverlay(it) }
@@ -88,15 +88,9 @@ class MainActivity : ComponentActivity() {
                         style = TextStyle(color = Color.Black, fontSize = 16.sp),
                     )
                 }
-                BasicText(
-                    "© OpenStreetMap contributors",
-                    Modifier.align(Alignment.BottomStart)
-                        .navigationBarsPadding().padding(8.dp)
-                        .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
-                        .clickable { browser.openUri("https://www.openstreetmap.org/copyright") }
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
-                    style = TextStyle(color = Color.Black, fontSize = 11.sp),
-                )
+                if (selection?.selected == null || selection?.showingList == true) {
+                    MapCredit(Modifier.align(Alignment.BottomStart).navigationBarsPadding())
+                }
             }
         }
     }
@@ -173,4 +167,17 @@ class MainActivity : ComponentActivity() {
         mapView.onDestroy()
         super.onDestroy()
     }
+}
+
+@Composable
+internal fun MapCredit(modifier: Modifier) {
+    val browser = LocalUriHandler.current
+    BasicText(
+        "© OpenStreetMap contributors",
+        modifier.padding(8.dp)
+            .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
+            .clickable { browser.openUri("https://www.openstreetmap.org/copyright") }
+            .padding(horizontal = 8.dp, vertical = 4.dp),
+        style = TextStyle(color = Color.Black, fontSize = 11.sp),
+    )
 }
