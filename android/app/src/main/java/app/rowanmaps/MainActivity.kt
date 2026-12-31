@@ -145,6 +145,7 @@ class MainActivity : ComponentActivity() {
                 night == Configuration.UI_MODE_NIGHT_YES, resources.displayMetrics.density)
             selection = picker
             map.addOnMapClickListener(picker::tap)
+            map.addOnMapLongClickListener(picker::longPress)
         }
     }
 

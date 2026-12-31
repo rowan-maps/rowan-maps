@@ -13,6 +13,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
@@ -135,8 +136,10 @@ internal fun SelectionOverlay(picker: MapSelection) {
 private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface: Color, ink: Color) {
     val map = picker.map
     val anchor = point.anchor
-    var position by remember(point) { mutableStateOf(map.projection.toScreenLocation(anchor)) }
-    DisposableEffect(map, point) {
+    // Long-pressing the active pin changes the panel, not the marker. Keep
+    // its original symbol hidden throughout that transition.
+    var position by remember(map, anchor) { mutableStateOf(map.projection.toScreenLocation(anchor)) }
+    DisposableEffect(map, anchor, point.hit.source, point.hit.tileId) {
         picker.replaceMarker(point.hit, hidden = true)
         val listener = MapLibreMap.OnCameraMoveListener {
             position = map.projection.toScreenLocation(anchor)
@@ -148,6 +151,11 @@ private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface
         }
     }
     val color = Color(point.color)
+    val gestures = Modifier.combinedClickable(
+        onClick = picker::clear,
+        onLongClickLabel = "Все объекты в этой точке",
+        onLongClick = { picker.longPress(anchor) },
+    )
     val scale = 0.53f + 0.47f * progress
     val x = position.x.roundToInt()
     val y = position.y.roundToInt()
@@ -163,7 +171,7 @@ private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface
             }.widthIn(max = maxWidth / 2 - 20.dp).onSizeChanged { labelSize = it }
                 .graphicsLayer { alpha = progress }
                 .shadow(3.dp, RoundedCornerShape(12.dp)).background(surface)
-                .clickable { picker.clear() }.padding(horizontal = 12.dp, vertical = 6.dp),
+                .then(gestures).padding(horizontal = 12.dp, vertical = 6.dp),
             style = TextStyle(lerp(ink, color, 0.65f), 15.sp, FontWeight.SemiBold),
             maxLines = 2, overflow = TextOverflow.Ellipsis,
         )
@@ -176,7 +184,7 @@ private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface
                     scaleX = scale
                     scaleY = scale
                     translationY = 28.dp.toPx() * scale * (1f - progress)
-                }.clickable { picker.clear() },
+                }.then(gestures),
         ) {
             Canvas(Modifier.fillMaxSize()) {
                 val center = size.width / 2

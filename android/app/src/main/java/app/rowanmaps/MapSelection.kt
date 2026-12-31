@@ -37,19 +37,32 @@ internal data class Hit(
     val osmType: ElementType?,
 )
 
-// Keep a place marker and its building separately selectable, but collapse
-// tile fragments, road casings and labels for the same basemap object.
-internal fun orderedHits(hits: List<Hit>): List<Hit> = hits.sortedBy {
-    when (it.source) {
-        "places" -> 0
-        "infrastructure" -> 1
-        "buildings" -> 2
-        "streets", "water_lines" -> 3
-        "sites" -> 5
-        "land" -> 6
-        else -> 4
+private fun priority(source: String) = when (source) {
+    "places" -> 0
+    "infrastructure" -> 1
+    "buildings" -> 2
+    "streets", "water_lines" -> 3
+    "sites" -> 5
+    "land" -> 6
+    else -> 4
+}
+
+internal fun orderedHits(
+    hits: List<Hit>,
+    inspectAll: Boolean = false,
+    hasSelection: Boolean = false,
+): List<Hit> {
+    if (inspectAll) {
+        // Keep a marker and its building, but collapse repeated tile fragments.
+        return hits.sortedBy { priority(it.source) }.distinctBy { it.tileId to it.osmType }
     }
-}.distinctBy { it.tileId to it.osmType }
+    val first = hits.minByOrNull { priority(it.source) } ?: return emptyList()
+    // A background fill often covers what looks like empty space.
+    if (hasSelection && first.source in backgroundFills) return emptyList()
+    return listOf(first)
+}
+
+private val backgroundFills = setOf("land", "sites", "water_polygons")
 
 internal class Selection(
     val hit: Hit,
@@ -94,24 +107,33 @@ internal class MapSelection(
             else -> null
         }
         source?.takeUnless { it == "ocean" }?.let { it to layer.id }
-    }.groupBy({ it.first }, { it.second }).mapValues { it.value.toTypedArray() }
+    }.groupBy({ it.first }, { it.second }).map { (source, layers) ->
+        source to layers.toTypedArray()
+    }.sortedBy { priority(it.first) }
 
-    fun tap(location: LatLng): Boolean {
+    fun tap(location: LatLng) = pick(location, inspectAll = false)
+
+    fun longPress(location: LatLng) = pick(location, inspectAll = true)
+
+    private fun pick(location: LatLng, inspectAll: Boolean): Boolean {
         val center = map.projection.toScreenLocation(location)
         val radius = 6f * density
         val area = RectF(center.x - radius, center.y - radius, center.x + radius, center.y + radius)
         val candidates = mutableListOf<Hit>()
         for ((source, layers) in groups) {
-            val features = when (source) {
-                "places", "streets", "infrastructure", "water_lines" ->
-                    map.queryRenderedFeatures(area, *layers)
-                else -> map.queryRenderedFeatures(center, *layers)
+            val useRadius = when (source) {
+                "infrastructure" -> inspectAll
+                "places", "streets", "water_lines" -> true
+                else -> false
             }
+            val features = if (useRadius) map.queryRenderedFeatures(area, *layers)
+                else map.queryRenderedFeatures(center, *layers)
             for (feature in features) {
                 feature.hit(source, location)?.let(candidates::add)
             }
+            if (!inspectAll && candidates.isNotEmpty()) break
         }
-        hits = orderedHits(candidates)
+        hits = orderedHits(candidates, inspectAll, hasSelection = selected != null)
         if (hits.isEmpty()) clear() else select(0)
         return true
     }

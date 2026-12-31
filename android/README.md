@@ -40,7 +40,7 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 ## Selecting objects
 
-Tap a marker, label or visible geometry. The bottom panel shows the selected object's name and type. Tap the counter to cycle through overlapping objects, such as a café and its building. Tap empty space, the close button or Back to clear the selection.
+Tap a marker, label or visible geometry to select one object. Long-press the map or the selected pin to inspect overlapping objects, such as a café and its building. When there are several, tap the counter in the bottom panel to cycle through them. Tap empty space, the close button or Back to clear the selection.
 
 Place markers use the packed ID directly. For basemap objects the app resolves the original ID and `osm_type` through Rust. Highlighting follows the selected OSM element across tiles; separate ways with the same street name remain independently selectable.
 
