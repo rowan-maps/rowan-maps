@@ -20,6 +20,7 @@ pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
         "broken SQLite foreign key"
     );
     check_tags(&tx)?;
+    check_name_index(&tx)?;
     let mut extra = tx.prepare("SELECT DISTINCT category FROM extra_categories")?;
     for name in extra.query_map([], |row| row.get::<_, String>(0))? {
         rowan_region::format::category(&name?)?;
@@ -42,6 +43,26 @@ pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
         points.len()
     );
     Ok(())
+}
+
+fn check_name_index(db: &Connection) -> Result<()> {
+    let mut names = db.prepare("SELECT DISTINCT key FROM search_names ORDER BY key")?;
+    // Older v2 regions have only the name-to-place mapping.
+    if !db.table_exists(Some(rusqlite::MAIN_DB), c"search_fts")? {
+        return Ok(());
+    }
+    // The compiler inserts distinct keys in index order. Stream both sides
+    // rather than collecting a second dictionary in the validator.
+    let mut index = db.prepare("SELECT key FROM search_fts ORDER BY rowid")?;
+    let mut expected = names.query([])?;
+    let mut actual = index.query([])?;
+    loop {
+        match (expected.next()?, actual.next()?) {
+            (None, None) => return Ok(()),
+            (Some(a), Some(b)) if a.get_ref(0)? == b.get_ref(0)? => (),
+            _ => bail!("search_fts does not match search_names"),
+        }
+    }
 }
 
 fn check_tags(db: &Connection) -> Result<()> {

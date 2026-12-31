@@ -38,6 +38,7 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
             [seconds],
         )?;
     }
+    rowan_region::format::build_name_index(&tx)?;
     compression::compress_tags(&tx)?;
     tx.commit()?;
     db.execute_batch("VACUUM")?;

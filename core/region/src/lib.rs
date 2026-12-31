@@ -15,6 +15,8 @@
 //! ```
 
 pub mod format;
+mod search;
+pub use search::SearchHit;
 #[cfg(test)]
 mod tests;
 

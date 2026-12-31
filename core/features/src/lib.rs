@@ -8,7 +8,7 @@ pub use classify::classify;
 pub use id::FeatureId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
-use unicode_normalization::UnicodeNormalization;
+use unicode_normalization::{UnicodeNormalization, char::is_combining_mark};
 
 /// Apply the same normalization to imported names and search input.
 pub fn search_key(name: &str) -> String {
@@ -19,6 +19,12 @@ pub fn search_key(name: &str) -> String {
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
+}
+
+/// Keep vowel signs and other combining marks attached to their letters.
+pub fn search_words(key: &str) -> impl Iterator<Item = &str> {
+    key.split(|c: char| !c.is_alphanumeric() && !is_combining_mark(c))
+        .filter(|word| !word.is_empty())
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
