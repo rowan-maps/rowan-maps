@@ -2,11 +2,12 @@
 // Commit the results so mobile builds do not need Node.js.
 import {mkdirSync, readFileSync, writeFileSync} from "node:fs";
 import {validateStyleMin} from "@maplibre/maplibre-gl-style-spec";
-import {addPlaces} from "./places.mjs";
+import {addPlaces, markers} from "./places.mjs";
 import {sprite} from "./sprite.mjs";
 
 const assets = new URL("../assets/", import.meta.url);
 mkdirSync(new URL("places/", assets), {recursive: true});
+writeFileSync(new URL("places/markers.json", assets), JSON.stringify(markers, null, 2) + "\n");
 for (const theme of ["light", "dark"]) {
   const file = new URL(`styles/${theme}.json`, assets);
   const style = JSON.parse(readFileSync(file, "utf8"));

@@ -1,0 +1,317 @@
+{
+  "railway_station": {
+    "icon": "rail-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "railway_halt": {
+    "icon": "rail-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "subway_station": {
+    "icon": "rail-metro-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "subway_entrance": {
+    "icon": "rail-metro-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "airport": {
+    "icon": "airport-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "tram_stop": {
+    "icon": "rail-light-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "bus_stop": {
+    "icon": "bus-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "bus_station": {
+    "icon": "bus-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "ferry_terminal": {
+    "icon": "ferry-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "museum": {
+    "icon": "museum-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "theatre": {
+    "icon": "theatre-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "monument": {
+    "icon": "monument-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "castle": {
+    "icon": "monument-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "viewpoint": {
+    "icon": "viewpoint-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "attraction": {
+    "icon": "viewpoint-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "cinema": {
+    "icon": "cinema-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "arts_centre": {
+    "icon": "cinema-circle",
+    "light": "#9057ca",
+    "dark": "#c59aff"
+  },
+  "hospital": {
+    "icon": "hospital-circle",
+    "light": "#e04b5c",
+    "dark": "#ff8294"
+  },
+  "pharmacy": {
+    "icon": "pharmacy-circle",
+    "light": "#e04b5c",
+    "dark": "#ff8294"
+  },
+  "clinic": {
+    "icon": "doctor-circle",
+    "light": "#e04b5c",
+    "dark": "#ff8294"
+  },
+  "doctors": {
+    "icon": "doctor-circle",
+    "light": "#e04b5c",
+    "dark": "#ff8294"
+  },
+  "dentist": {
+    "icon": "dentist-circle",
+    "light": "#e04b5c",
+    "dark": "#ff8294"
+  },
+  "cafe": {
+    "icon": "cafe-circle",
+    "light": "#dc6a21",
+    "dark": "#ffac62"
+  },
+  "restaurant": {
+    "icon": "restaurant-circle",
+    "light": "#dc6a21",
+    "dark": "#ffac62"
+  },
+  "bakery": {
+    "icon": "bakery-circle",
+    "light": "#dc6a21",
+    "dark": "#ffac62"
+  },
+  "bar": {
+    "icon": "bar-circle",
+    "light": "#dc6a21",
+    "dark": "#ffac62"
+  },
+  "pub": {
+    "icon": "bar-circle",
+    "light": "#dc6a21",
+    "dark": "#ffac62"
+  },
+  "fast_food": {
+    "icon": "fast-food-circle",
+    "light": "#dc6a21",
+    "dark": "#ffac62"
+  },
+  "supermarket": {
+    "icon": "grocery-circle",
+    "light": "#377ac9",
+    "dark": "#77b6ff"
+  },
+  "convenience_store": {
+    "icon": "convenience-circle",
+    "light": "#377ac9",
+    "dark": "#77b6ff"
+  },
+  "pickup_point": {
+    "icon": "shop-circle",
+    "light": "#377ac9",
+    "dark": "#77b6ff"
+  },
+  "hotel": {
+    "icon": "lodging-circle",
+    "light": "#7862ce",
+    "dark": "#ac9bff"
+  },
+  "hostel": {
+    "icon": "lodging-circle",
+    "light": "#7862ce",
+    "dark": "#ac9bff"
+  },
+  "guest_house": {
+    "icon": "lodging-circle",
+    "light": "#7862ce",
+    "dark": "#ac9bff"
+  },
+  "post_office": {
+    "icon": "post-circle",
+    "light": "#637788",
+    "dark": "#a2b9cb"
+  },
+  "bank": {
+    "icon": "bank-circle",
+    "light": "#637788",
+    "dark": "#a2b9cb"
+  },
+  "atm": {
+    "icon": "bank-circle",
+    "light": "#637788",
+    "dark": "#a2b9cb"
+  },
+  "toilets": {
+    "icon": "toilet-circle",
+    "light": "#637788",
+    "dark": "#a2b9cb"
+  },
+  "stadium": {
+    "icon": "stadium-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "sports_centre": {
+    "icon": "fitness-centre-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "swimming_pool": {
+    "icon": "fitness-centre-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "playground": {
+    "icon": "playground-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "pitch": {
+    "icon": "pitch-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "park": {
+    "icon": "park-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "garden": {
+    "icon": "park-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "bench": {
+    "icon": "bench-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "drinking_water": {
+    "icon": "drinking-water-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "spring": {
+    "icon": "drinking-water-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "shelter": {
+    "icon": "shelter-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "alpine_hut": {
+    "icon": "shelter-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "picnic_site": {
+    "icon": "picnic-site-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "picnic_table": {
+    "icon": "picnic-site-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "camp_site": {
+    "icon": "campsite-circle",
+    "light": "#23965b",
+    "dark": "#6bd89a"
+  },
+  "bicycle_parking": {
+    "icon": "bicycle-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "bicycle_repair_station": {
+    "icon": "bicycle-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "bicycle_shop": {
+    "icon": "bicycle-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "bicycle_rental": {
+    "icon": "bicycle-share-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "fuel": {
+    "icon": "fuel-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "charging_station": {
+    "icon": "charging-station-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "parking": {
+    "icon": "parking-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "parking_entrance": {
+    "icon": "parking-circle",
+    "light": "#008bc0",
+    "dark": "#58ccff"
+  },
+  "car_repair": {
+    "icon": "car-repair-circle",
+    "light": "#637788",
+    "dark": "#a2b9cb"
+  },
+  "car_wash": {
+    "icon": "car-repair-circle",
+    "light": "#637788",
+    "dark": "#a2b9cb"
+  }
+}
