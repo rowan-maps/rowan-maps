@@ -99,7 +99,13 @@ pub(crate) fn describe(tags: &Tags) -> CardInfo {
         (Backrest, "backrest"),
         (Armrest, "armrest"),
     ] {
-        let Some(value) = get(key) else { continue };
+        // The visitor-facing floor can differ from the zero-based OSM level.
+        let value = if kind == Level {
+            first("addr:floor", "level:ref").or_else(|| get(key))
+        } else {
+            get(key)
+        };
+        let Some(value) = value else { continue };
         if (kind == Building && value == "yes")
             || (kind == Brand && Some(value) == get("name"))
             || (kind == Wifi && value != "wlan")
@@ -209,6 +215,29 @@ mod tests {
         assert_eq!(card.address.as_deref(), Some("Невский проспект, 44"));
         assert_eq!(card.facts[0].kind, FactKind::Storeys);
         assert!(describe(&Tags::new()).address.is_none());
+    }
+
+    #[test]
+    fn prefer_display_floor_over_the_map_level() {
+        let floor = |tags: &Tags| {
+            describe(tags)
+                .facts
+                .into_iter()
+                .find(|f| f.kind == FactKind::Level)
+                .map(|f| f.value)
+        };
+        let mut tags = Tags::from([
+            ("level".into(), "0".into()),
+            ("addr:floor".into(), "1".into()),
+        ]);
+        assert_eq!(floor(&tags).as_deref(), Some("1"));
+        tags.remove("level");
+        assert_eq!(floor(&tags).as_deref(), Some("1"));
+        tags.remove("addr:floor");
+        tags.insert("level".into(), "-1".into());
+        assert_eq!(floor(&tags).as_deref(), Some("-1"));
+        tags.insert("level:ref".into(), "B1".into());
+        assert_eq!(floor(&tags).as_deref(), Some("B1"));
     }
 
     #[test]

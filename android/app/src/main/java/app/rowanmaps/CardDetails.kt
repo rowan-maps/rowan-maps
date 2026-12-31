@@ -75,7 +75,7 @@ internal fun rememberSchedule(card: CardInfo): Schedule? {
 internal val Fact.label: String
     get() = when (kind) {
         CUISINE -> "Кухня"
-        LEVEL -> "Уровень"
+        LEVEL -> "Этаж"
         WIFI -> "Wi-Fi"
         TERRACE -> "Места на улице"
         TAKEAWAY -> "Еда навынос"
