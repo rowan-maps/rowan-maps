@@ -7,6 +7,7 @@ use rowan_features::{
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Scope {
     Places,
+    Catalog,
     AllFeatures,
 }
 
@@ -85,7 +86,7 @@ impl Candidate {
             return Ok(None);
         }
         let mut categories = classify(tags.clone());
-        if scope == Scope::Places {
+        if scope != Scope::AllFeatures {
             let building = categories.contains(&Category::Building);
             categories.retain(|c| c.is_place());
             // Named buildings are searchable even without a POI. Never
@@ -100,7 +101,13 @@ impl Candidate {
                 categories.push(Category::Building);
             }
             if categories.is_empty() {
-                return Ok(None);
+                let has = |key| tags.clone().any(|(k, v)| k == key && !v.trim().is_empty());
+                if scope == Scope::Places
+                    || !(has("addr:housenumber") && (has("addr:street") || has("addr:place"))
+                        || osm_type == OsmType::Way && has("highway") && has("name"))
+                {
+                    return Ok(None);
+                }
             }
         }
         let source = OsmId {
@@ -127,7 +134,16 @@ impl Candidate {
             Some("no") => false,
             Some("yes") => true,
             _ => {
-                self.categories
+                // Address-only candidates have no place categories. Use
+                // their original classification just as the feature pass does.
+                let original;
+                let categories = if self.categories.is_empty() {
+                    original = classify(tags);
+                    &original
+                } else {
+                    &self.categories
+                };
+                categories
                     .iter()
                     .any(|c| c.is_place() || matches!(c, Category::Building | Category::WaterBody))
                     || [

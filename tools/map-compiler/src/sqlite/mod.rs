@@ -1,4 +1,6 @@
+mod addresses;
 mod compression;
+pub use addresses::{check_addresses, street_name};
 
 use anyhow::{Context, Result, ensure};
 use rowan_features::{Feature, GeometryType, Place, Position, search_key, search_words};
@@ -19,10 +21,19 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
             .with_context(|| format!("importing feature {:?}", item.feature.id.osm()))
     })?;
     tx.execute_batch("DROP INDEX raw_tags")?;
-    let timestamp = crate::import::places(input, |feature, place| {
-        insert_place(&tx, feature, place)
-            .with_context(|| format!("importing place {:?}", feature.id.osm()))
-    })?;
+    tx.execute_batch(include_str!("addresses.sql"))?;
+    let timestamp =
+        crate::import::positioned(input, crate::features::Scope::Catalog, |item, position| {
+            addresses::insert(&tx, &item.feature, position)?;
+            if item.categories.is_empty() || item.feature.geometry_type == GeometryType::Line {
+                return Ok(());
+            }
+            item.emit(position, &mut |feature, place| {
+                insert_place(&tx, feature, place)
+                    .with_context(|| format!("importing place {:?}", feature.id.osm()))
+            })
+        })?;
+    addresses::finish(&tx)?;
     tx.execute(
         "INSERT INTO metadata VALUES ('region_id', ?), ('build_id', ?),
             ('compiler_version', ?), ('classification_version', 2)",

@@ -1,12 +1,12 @@
 use crate::features::{Candidate, Scope, node_position};
-use crate::geometry::{Nodes, Ways, area_position, in_bounds};
+use crate::geometry::{Nodes, Ways, area_position, in_bounds, line_position};
 use anyhow::{Result, ensure};
 use osmpbf::{BlobDecode, BlobReader, Element, HeaderBBox, RelMemberType};
 use rowan_features::{Feature, GeometryType, Place, Position};
 use std::path::Path;
 
 impl Candidate {
-    fn emit(
+    pub fn emit(
         self,
         position: Position,
         emit: &mut impl FnMut(&Feature, &Place) -> Result<()>,
@@ -86,7 +86,17 @@ pub fn places(
     input: &Path,
     mut emit: impl FnMut(&Feature, &Place) -> Result<()>,
 ) -> Result<Option<i64>> {
-    // Scan dependencies in reverse order so we only retain nodes needed for POI geometry.
+    positioned(input, Scope::Places, |item, position| {
+        item.emit(position, &mut emit)
+    })
+}
+
+pub fn positioned(
+    input: &Path,
+    scope: Scope,
+    mut emit: impl FnMut(Candidate, Position) -> Result<()>,
+) -> Result<Option<i64>> {
+    // Scan dependencies in reverse order so we only retain nodes needed for catalog geometry.
     let mut areas = Vec::new();
     let mut ways = Ways::new();
     let mut skipped = 0;
@@ -95,7 +105,7 @@ pub fn places(
         let Element::Relation(ref r) = element else {
             return Ok(());
         };
-        let Some(place) = Candidate::read(&element, Scope::Places)? else {
+        let Some(place) = Candidate::read(&element, scope)? else {
             return Ok(());
         };
         let mut area = Area {
@@ -125,20 +135,27 @@ pub fn places(
         Ok(())
     })?;
     let mut nodes = Nodes::new();
+    let mut lines = Vec::new();
     scan(input, |element| {
         let Element::Way(ref w) = element else {
             return Ok(());
         };
-        if let Some(place) = Candidate::read(&element, Scope::Places)?
-            && place.feature.geometry_type == GeometryType::Area
-        {
-            areas.push(Area {
-                place,
-                outer: vec![w.id()],
-                inner: vec![],
-            });
-        } else if !ways.contains_key(&w.id()) {
-            return Ok(());
+        match Candidate::read(&element, scope)? {
+            Some(place) if place.feature.geometry_type == GeometryType::Area => {
+                areas.push(Area {
+                    place,
+                    outer: vec![w.id()],
+                    inner: vec![],
+                });
+            }
+            Some(place)
+                if scope == Scope::Catalog
+                    && crate::sqlite::street_name(&place.feature.tags).is_some() =>
+            {
+                lines.push((w.id(), place));
+            }
+            _ if ways.contains_key(&w.id()) => (),
+            _ => return Ok(()),
         }
         let refs: Vec<_> = w.refs().collect();
         for &id in &refs {
@@ -155,12 +172,12 @@ pub fn places(
         if let Some(slot) = nodes.get_mut(&id) {
             *slot = Some(position);
         }
-        if let Some(place) = Candidate::read(&element, Scope::Places)? {
+        if let Some(place) = Candidate::read(&element, scope)? {
             if !in_bounds(position, bounds.as_ref()) {
                 outside += 1;
                 return Ok(());
             }
-            place.emit(position, &mut emit)?;
+            emit(place, position)?;
             count += 1;
         }
         Ok(())
@@ -170,7 +187,7 @@ pub fn places(
         match area.position(&ways, &nodes) {
             Ok(position) if !in_bounds(position, bounds.as_ref()) => outside += 1,
             Ok(position) => {
-                area.place.emit(position, &mut emit)?;
+                emit(area.place, position)?;
                 area_count += 1;
             }
             Err(error) => {
@@ -180,8 +197,19 @@ pub fn places(
             }
         }
     }
+    let mut line_count = 0;
+    for (id, line) in lines {
+        match line_position(&ways[&id], &nodes) {
+            Some(p) if in_bounds(p, bounds.as_ref()) => {
+                emit(line, p)?;
+                line_count += 1;
+            }
+            Some(_) => outside += 1,
+            None => skipped += 1,
+        }
+    }
     eprintln!(
-        "Imported {count} nodes and {area_count} areas; skipped {skipped} unresolved areas and {outside} places outside the bounds"
+        "Imported {count} nodes, {area_count} areas and {line_count} lines; skipped {skipped} unresolved geometries and {outside} outside the bounds"
     );
     Ok(timestamp)
 }

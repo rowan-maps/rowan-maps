@@ -6,6 +6,36 @@ use std::collections::HashMap;
 pub type Nodes = HashMap<i64, Option<Position>>;
 pub type Ways = HashMap<i64, Vec<i64>>;
 
+/// Halfway along the way, not the midpoint of its bounding box. Missing
+/// references must not create artificial connections across a clipped extract.
+pub fn line_position(ids: &[i64], nodes: &Nodes) -> Option<Position> {
+    let points = ids
+        .iter()
+        .map(|id| {
+            nodes
+                .get(id)
+                .copied()
+                .flatten()
+                .map(|p| geo::Point::new(p.lon_e7 as f64 / 1e7, p.lat_e7 as f64 / 1e7))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    use geo::{Distance, Haversine, InterpolatePoint};
+    let length = |p: &[geo::Point]| Haversine.distance(p[0], p[1]);
+    let mut remaining = points.windows(2).map(length).sum::<f64>() / 2.;
+    for pair in points.windows(2) {
+        let distance = length(pair);
+        if distance > 0. && remaining <= distance {
+            let point = Haversine.point_at_ratio_between(pair[0], pair[1], remaining / distance);
+            return Some(Position {
+                lon_e7: (point.x() * 1e7).round() as i32,
+                lat_e7: (point.y() * 1e7).round() as i32,
+            });
+        }
+        remaining -= distance;
+    }
+    None
+}
+
 pub fn in_bounds(position: Position, bounds: Option<&osmpbf::HeaderBBox>) -> bool {
     let e7 = |degrees: f64| (degrees * 1e7).round() as i32;
     bounds.is_none_or(|b| {
@@ -85,6 +115,19 @@ pub fn area_position(outer: Vec<&[i64]>, inner: Vec<&[i64]>, nodes: &Nodes) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn line_anchor_follows_length_and_rejects_missing_nodes() {
+        let point = |lon_e7, lat_e7| Some(Position { lon_e7, lat_e7 });
+        let nodes = Nodes::from([
+            (1, point(0, 0)),
+            (2, point(10000, 0)),
+            (3, point(10000, 30000)),
+        ]);
+        assert_eq!(line_position(&[1, 2, 2, 3], &nodes), point(10000, 10000));
+        assert_eq!(line_position(&[1, 4, 3], &nodes), None);
+        assert_eq!(line_position(&[1, 1], &nodes), None);
+    }
 
     #[test]
     fn clip_to_declared_bounds_after_resolving_geometry() {

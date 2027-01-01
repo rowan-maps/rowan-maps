@@ -122,6 +122,13 @@ fn infrastructure_is_inspectable_without_polluting_the_place_catalog() {
     assert_eq!(count("SELECT count(*) FROM features"), 11);
     assert_eq!(
         count(
+            "SELECT feature_id FROM street_fts('rin*') JOIN street_segments ON street_id=street_fts.rowid"
+        ),
+        25
+    );
+    assert_eq!(count("SELECT count(*) FROM addresses"), 0);
+    assert_eq!(
+        count(
             "SELECT count(*) FROM features WHERE id=21 AND geometry_type=1 AND lon_e7 IS NULL AND lat_e7 IS NULL"
         ),
         1
