@@ -2,6 +2,9 @@ package app.rowanmaps
 
 import android.content.Context
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -10,6 +13,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,11 +33,12 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.maps.MapLibreMap
 
 @Composable
-internal fun MapControls(map: MapLibreMap?, dark: Boolean) {
+internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boolean) {
+    val map = picker?.map
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("controls", Context.MODE_PRIVATE) }
     var showZoom by remember { mutableStateOf(preferences.getBoolean("zoom", true)) }
-    var settings by remember { mutableStateOf(false) }
+    var settings by rememberSaveable { mutableStateOf(false) }
     val surface = if (dark) Color(0xff202939) else Color.White
     val ink = if (dark) Color(0xffedf2fa) else Color(0xff202939)
     val accent = if (dark) Color(0xffff9574) else Color(0xffcf4025)
@@ -45,7 +50,20 @@ internal fun MapControls(map: MapLibreMap?, dark: Boolean) {
         val compact = maxHeight < 400.dp
         val barHeight = if (compact) 54.dp else 62.dp
         val bottom = if (compact) 6.dp else 14.dp
-        MapCredit(Modifier.align(Alignment.BottomStart).padding(bottom = bottom + barHeight))
+        AnimatedVisibility(
+            visible = showCredit && map != null,
+            modifier = Modifier.align(Alignment.BottomStart).padding(start = 14.dp, bottom = bottom + barHeight + 10.dp),
+            enter = EnterTransition.None,
+            exit = fadeOut(),
+        ) {
+            BasicText(
+                "© OpenStreetMap",
+                Modifier.background(surface.copy(alpha = 0.92f), RoundedCornerShape(6.dp))
+                    .clickable { context.openMapLicence() }
+                    .padding(horizontal = 7.dp, vertical = 4.dp),
+                style = TextStyle(ink, 12.sp),
+            )
+        }
         if (map != null) {
             CameraControls(
                 map, showZoom, compact, surface, ink, accent,
@@ -81,7 +99,7 @@ internal fun MapControls(map: MapLibreMap?, dark: Boolean) {
         }
     }
     if (settings) {
-        MapSettings(dark, showZoom, onZoomChange = {
+        MapSettings(dark, picker?.region?.info, showZoom, onZoomChange = {
             showZoom = it
             preferences.edit { putBoolean("zoom", it) }
         }, onDismiss = { settings = false })

@@ -40,7 +40,11 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 ## Map controls
 
-Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. Settings at the right end of the bottom bar control zoom button visibility and personalization. Search, bookmarks, map layers and location are previews in this build.
+Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. Search, bookmarks, map layers and location are previews in this build.
+
+Tap the settings button at the right end of the bottom bar to open the settings sheet. View the installed region and data date, toggle zoom buttons, manage personalization or open the source and licence links. Back returns to the list of sections. Swipe down to dismiss the sheet. Options marked “Скоро” are previews.
+
+The [OpenStreetMap credit](https://www.openstreetmap.org/copyright) appears at startup and fades after five seconds or when selecting an object. Map data and licence information remain available in Settings, following the [OSMF guidelines for interactive maps](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines#Interactive_maps).
 
 ## Selecting objects
 

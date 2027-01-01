@@ -24,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -120,9 +119,7 @@ internal fun ObjectCard(
                     }
                 }
             },
-        ) {
-            MapCredit(Modifier.graphicsLayer { translationY = state.requireOffset() - size.height })
-        }
+        ) {}
         // The collapsed sheet extends below the window. Keep partially visible
         // rows clear of the system gesture indicator.
         if (measured > peek && state.currentValue == SheetValue.PartiallyExpanded) {
@@ -164,7 +161,7 @@ private fun CardHeader(picker: MapSelection, item: Selection, schedule: Schedule
     }
 }
 
-private fun Context.open(intent: Intent, onOpened: () -> Unit = {}) {
+internal fun Context.open(intent: Intent, onOpened: () -> Unit = {}) {
     try {
         startActivity(intent)
         onOpened()

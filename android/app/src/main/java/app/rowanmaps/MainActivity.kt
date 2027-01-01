@@ -7,29 +7,31 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.doOnLayout
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.maplibre.android.MapLibre
@@ -78,11 +80,30 @@ class MainActivity : ComponentActivity() {
         }
 
         setContent {
+            var showCredit by rememberSaveable { mutableStateOf(true) }
+            val accessibility = LocalAccessibilityManager.current
+            val picker = selection
+            // OSMF allows startup attribution to fade after five seconds or
+            // on map interaction. Keep the licence available in Settings.
+            LaunchedEffect(picker, picker?.selected, showCredit) {
+                if (picker == null || !showCredit) return@LaunchedEffect
+                if (picker.selected != null) {
+                    showCredit = false
+                    return@LaunchedEffect
+                }
+                val timeout = accessibility?.calculateRecommendedTimeoutMillis(
+                    5_000L, containsText = true, containsControls = true,
+                ) ?: 5_000L
+                lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                    delay(timeout)
+                    showCredit = false
+                }
+            }
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-                selection?.let { SelectionOverlay(it) }
-                if (selection?.selected == null) {
-                    MapControls(selection?.map, theme == "dark")
+                picker?.let { SelectionOverlay(it) }
+                if (picker?.selected == null) {
+                    MapControls(picker, theme == "dark", showCredit)
                 }
                 message?.let {
                     BasicText(
@@ -91,9 +112,6 @@ class MainActivity : ComponentActivity() {
                             .background(Color.White, RoundedCornerShape(12.dp)).padding(16.dp),
                         style = TextStyle(color = Color.Black, fontSize = 16.sp),
                     )
-                }
-                if (selection?.showingList == true) {
-                    MapCredit(Modifier.align(Alignment.BottomStart).navigationBarsPadding())
                 }
             }
         }
@@ -172,17 +190,4 @@ class MainActivity : ComponentActivity() {
         mapView.onDestroy()
         super.onDestroy()
     }
-}
-
-@Composable
-internal fun MapCredit(modifier: Modifier) {
-    val browser = LocalUriHandler.current
-    BasicText(
-        "© OpenStreetMap contributors",
-        modifier.padding(8.dp)
-            .background(Color.White.copy(alpha = 0.9f), RoundedCornerShape(6.dp))
-            .clickable { browser.openUri("https://www.openstreetmap.org/copyright") }
-            .padding(horizontal = 8.dp, vertical = 4.dp),
-        style = TextStyle(color = Color.Black, fontSize = 11.sp),
-    )
 }

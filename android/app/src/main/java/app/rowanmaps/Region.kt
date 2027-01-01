@@ -6,6 +6,7 @@ import app.rowanmaps.core.Coordinates
 import app.rowanmaps.core.FeatureInfo
 import app.rowanmaps.core.NativeRegion
 import app.rowanmaps.core.NativeUserData
+import app.rowanmaps.core.RegionInfo
 import app.rowanmaps.core.SearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -15,13 +16,15 @@ import java.io.Closeable
 import java.io.File
 
 internal class Region(
-    val id: String,
+    val info: RegionInfo,
     val bounds: LatLngBounds,
     val style: String,
     val markers: JSONObject,
     private val directory: File,
     private val reader: NativeRegion,
 ) : Closeable {
+    val id get() = info.regionId
+
     suspend fun search(query: String, center: Coordinates, limit: Int): List<SearchResult> =
         search(query, center, limit, UserData.current())
 
@@ -63,7 +66,7 @@ internal fun Context.loadRegion(theme: String): Region? {
     try {
         val info = reader.info()
         val bounds = LatLngBounds.from(info.north, info.east, info.south, info.west)
-        return Region(info.regionId, bounds, style.toString(), markers, directory, reader)
+        return Region(info, bounds, style.toString(), markers, directory, reader)
     } catch (error: Throwable) {
         reader.close()
         throw error
