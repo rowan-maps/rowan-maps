@@ -12,6 +12,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.Surface
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -33,7 +34,10 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.maps.MapLibreMap
 
 @Composable
-internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boolean, onSearch: () -> Unit) {
+internal fun MapControls(
+    picker: MapSelection?, dark: Boolean, showCredit: Boolean, location: MapLocation?,
+    onLocate: () -> Unit, onSearch: () -> Unit,
+) {
     val map = picker?.map
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("controls", Context.MODE_PRIVATE) }
@@ -70,7 +74,9 @@ internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boole
                 Modifier.align(Alignment.BottomEnd)
                     .padding(end = 14.dp, bottom = bottom + barHeight + if (compact) 8.dp else 22.dp),
                 onLayers = { preview("Слои карты") },
-                onLocate = { preview("Моё положение") },
+                onLocate = onLocate,
+                locating = location?.waiting == true,
+                following = location?.following == true,
             )
         }
         Surface(
@@ -117,6 +123,8 @@ internal fun CameraControls(
     modifier: Modifier,
     onLayers: (() -> Unit)? = null,
     onLocate: (() -> Unit)? = null,
+    locating: Boolean = false,
+    following: Boolean = false,
     beforeZoomOut: () -> Unit = {},
 ) {
     var bearing by remember(map) { mutableFloatStateOf(map.cameraPosition.bearing.toFloat()) }
@@ -124,6 +132,13 @@ internal fun CameraControls(
     val minZoom = remember(map) { map.minZoomLevel }
     var zoomIn by remember(map) { mutableStateOf(map.cameraPosition.zoom < maxZoom) }
     var zoomOut by remember(map) { mutableStateOf(map.cameraPosition.zoom > minZoom) }
+    fun zoomBy(delta: Double) {
+        if (following) {
+            map.locationComponent.zoomWhileTracking((map.cameraPosition.zoom + delta).coerceIn(minZoom, maxZoom), 200)
+        } else {
+            map.easeCamera(CameraUpdateFactory.zoomBy(delta), 200)
+        }
+    }
     DisposableEffect(map) {
         val listener = MapLibreMap.OnCameraMoveListener {
             val camera = map.cameraPosition
@@ -157,19 +172,23 @@ internal fun CameraControls(
             Surface(shape = RoundedCornerShape(24.dp), color = surface, shadowElevation = 4.dp) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Control("Увеличить масштаб", Glyph.Plus, ink, enabled = zoomIn) {
-                        map.easeCamera(CameraUpdateFactory.zoomBy(1.0), 200)
+                        zoomBy(1.0)
                     }
                     Spacer(Modifier.size(26.dp, 1.dp).background(ink.copy(alpha = 0.13f)))
                     Control("Уменьшить масштаб", Glyph.Minus, ink, enabled = zoomOut) {
                         beforeZoomOut()
-                        map.easeCamera(CameraUpdateFactory.zoomBy(-1.0), 200)
+                        zoomBy(-1.0)
                     }
                 }
             }
         }
         if (onLocate != null) {
             Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
-                Control("Моё положение", Glyph.Locate, accent, onClick = onLocate)
+                Box(contentAlignment = Alignment.Center) {
+                    Control("Моё положение", Glyph.Locate, if (following) Color(0xff2879f6) else accent,
+                        enabled = !locating, onClick = onLocate)
+                    if (locating) CircularProgressIndicator(Modifier.size(39.dp), color = accent, strokeWidth = 2.dp)
+                }
             }
         }
     }

@@ -1,11 +1,15 @@
 package app.rowanmaps
 
+import android.Manifest.permission.ACCESS_COARSE_LOCATION
+import android.Manifest.permission.ACCESS_FINE_LOCATION
 import android.content.res.Configuration
 import android.os.Bundle
 import android.util.Log
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -46,6 +50,11 @@ class MainActivity : ComponentActivity() {
     private var message by mutableStateOf<String?>(null)
     private var selection by mutableStateOf<MapSelection?>(null)
     private var mapLoaded by mutableStateOf(false)
+    private var location by mutableStateOf<MapLocation?>(null)
+    private val requestLocation = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (hasLocationPermission()) location?.locate()
+        else Toast.makeText(this, "Нет доступа к местоположению. Разрешите его в настройках приложения.", Toast.LENGTH_LONG).show()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -85,6 +94,9 @@ class MainActivity : ComponentActivity() {
             var searching by rememberSaveable { mutableStateOf(false) }
             val accessibility = LocalAccessibilityManager.current
             val picker = selection
+            LaunchedEffect(searching, picker?.selected, location) {
+                location?.setBrowsing(searching || picker?.selected != null)
+            }
             // OSMF allows startup attribution to fade after five seconds or
             // on map interaction. Keep the licence available in Settings.
             LaunchedEffect(picker, picker?.selected, showCredit) {
@@ -114,7 +126,10 @@ class MainActivity : ComponentActivity() {
                 if (searching && picker != null && mapLoaded) {
                     SearchFlow(picker) { searching = false }
                 } else if (picker?.selected == null) {
-                    MapControls(picker, theme == "dark", showCredit) {
+                    MapControls(picker, theme == "dark", showCredit, location, onLocate = {
+                        if (hasLocationPermission()) location?.locate()
+                        else requestLocation.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
+                    }) {
                         picker?.clear()
                         searching = true
                     }
@@ -157,6 +172,9 @@ class MainActivity : ComponentActivity() {
             .bearing(camera.getFloat("$key.bearing", 0f).toDouble())
             .build()
         map.addOnCameraIdleListener {
+            if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || location?.following == true) {
+                return@addOnCameraIdleListener
+            }
             val position = map.cameraPosition
             position.target?.let { center ->
                 camera.edit()
@@ -176,6 +194,7 @@ class MainActivity : ComponentActivity() {
             val picker = MapSelection(map, style, region, lifecycleScope,
                 night == Configuration.UI_MODE_NIGHT_YES, resources.displayMetrics.density)
             selection = picker
+            location = MapLocation(this, picker, style, camera)
             map.addOnMapClickListener(picker::tap)
             map.addOnMapLongClickListener(picker::longPress)
         }
