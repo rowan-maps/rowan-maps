@@ -1,6 +1,7 @@
 use crate::features::{Candidate, Scope, node_position};
-use crate::geometry::{Nodes, Ways, area_position, in_bounds, line_position};
+use crate::geometry::{Nodes, Ways, in_bounds, line_position, resolve_area};
 use anyhow::{Result, ensure};
+use geo::MultiPolygon;
 use osmpbf::{BlobDecode, BlobReader, Element, HeaderBBox, RelMemberType};
 use rowan_features::{Feature, GeometryType, Place, Position};
 use std::path::Path;
@@ -40,9 +41,9 @@ struct Area {
 }
 
 impl Area {
-    fn position(&self, ways: &Ways, nodes: &Nodes) -> Result<Position> {
+    fn resolve(&self, ways: &Ways, nodes: &Nodes) -> Result<(Position, MultiPolygon)> {
         let parts = |ids: &[i64]| ids.iter().map(|id| ways[id].as_slice()).collect();
-        area_position(parts(&self.outer), parts(&self.inner), nodes)
+        resolve_area(parts(&self.outer), parts(&self.inner), nodes)
     }
 }
 
@@ -86,7 +87,7 @@ pub fn places(
     input: &Path,
     mut emit: impl FnMut(&Feature, &Place) -> Result<()>,
 ) -> Result<Option<i64>> {
-    positioned(input, Scope::Places, |item, position| {
+    positioned(input, Scope::Places, |item, position, _| {
         item.emit(position, &mut emit)
     })
 }
@@ -94,7 +95,7 @@ pub fn places(
 pub fn positioned(
     input: &Path,
     scope: Scope,
-    mut emit: impl FnMut(Candidate, Position) -> Result<()>,
+    mut emit: impl FnMut(Candidate, Position, Option<&MultiPolygon>) -> Result<()>,
 ) -> Result<Option<i64>> {
     // Scan dependencies in reverse order so we only retain nodes needed for catalog geometry.
     let mut areas = Vec::new();
@@ -177,17 +178,28 @@ pub fn positioned(
                 outside += 1;
                 return Ok(());
             }
-            emit(place, position)?;
+            emit(place, position, None)?;
             count += 1;
         }
         Ok(())
     })?;
     let mut area_count = 0;
+    if scope == Scope::Catalog {
+        // Index tenant anchors before visiting numbered buildings. Borrow
+        // each resolved polygon once instead of retaining a region's geometry.
+        areas.sort_by_key(|area| {
+            area.place
+                .feature
+                .tags
+                .get("addr:housenumber")
+                .is_some_and(|n| !n.trim().is_empty())
+        });
+    }
     for area in areas {
-        match area.position(&ways, &nodes) {
-            Ok(position) if !in_bounds(position, bounds.as_ref()) => outside += 1,
-            Ok(position) => {
-                emit(area.place, position)?;
+        match area.resolve(&ways, &nodes) {
+            Ok((position, _)) if !in_bounds(position, bounds.as_ref()) => outside += 1,
+            Ok((position, shape)) => {
+                emit(area.place, position, Some(&shape))?;
                 area_count += 1;
             }
             Err(error) => {
@@ -201,7 +213,7 @@ pub fn positioned(
     for (id, line) in lines {
         match line_position(&ways[&id], &nodes) {
             Some(p) if in_bounds(p, bounds.as_ref()) => {
-                emit(line, p)?;
+                emit(line, p, None)?;
                 line_count += 1;
             }
             Some(_) => outside += 1,

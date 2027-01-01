@@ -3,7 +3,7 @@ use rowan_features::{Feature, GeometryType, Position, house_key, search_key};
 use rowan_region::format::{TagDecoder, Tags};
 use rusqlite::{Connection, params};
 
-fn tag<'a>(tags: &'a Tags, key: &str) -> Option<&'a str> {
+pub(super) fn tag<'a>(tags: &'a Tags, key: &str) -> Option<&'a str> {
     tags.get(key).map(|s| s.trim()).filter(|s| !s.is_empty())
 }
 
@@ -15,11 +15,11 @@ pub fn street_name(tags: &Tags) -> Option<&str> {
     }
 }
 
-fn parent(tags: &Tags) -> Option<&str> {
+pub(super) fn parent(tags: &Tags) -> Option<&str> {
     tag(tags, "addr:street").or_else(|| tag(tags, "addr:place"))
 }
 
-fn numbers(tags: &Tags) -> impl Iterator<Item = String> + '_ {
+pub(super) fn numbers(tags: &Tags) -> impl Iterator<Item = String> + '_ {
     tag(tags, "addr:housenumber")
         .into_iter()
         .flat_map(|s| s.split(';'))
@@ -27,11 +27,11 @@ fn numbers(tags: &Tags) -> impl Iterator<Item = String> + '_ {
         .filter(|n| !n.is_empty())
 }
 
-fn building(tags: &Tags) -> bool {
+pub(super) fn building(tags: &Tags) -> bool {
     tag(tags, "building").is_some_and(|v| v != "no")
 }
 
-fn street_id(db: &Connection, name: &str) -> Result<i64> {
+pub(super) fn street_id(db: &Connection, name: &str) -> Result<i64> {
     db.prepare_cached("INSERT OR IGNORE INTO streets(name) VALUES (?)")?
         .execute([name])?;
     Ok(db

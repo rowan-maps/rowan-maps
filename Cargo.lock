@@ -1047,6 +1047,7 @@ dependencies = [
  "rowan-features",
  "rowan-ffi",
  "rowan-region",
+ "rstar",
  "rusqlite",
  "rustix 1.1.7",
  "serde",

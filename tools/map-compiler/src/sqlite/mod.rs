@@ -1,6 +1,8 @@
 mod addresses;
 mod compression;
+mod place_addresses;
 pub use addresses::{check_addresses, street_name};
+pub use place_addresses::check as check_place_addresses;
 
 use anyhow::{Context, Result, ensure};
 use rowan_features::{Feature, GeometryType, Place, Position, search_key, search_words};
@@ -22,17 +24,26 @@ pub fn write(input: &Path, output: &Path, region: &str) -> Result<()> {
     })?;
     tx.execute_batch("DROP INDEX raw_tags")?;
     tx.execute_batch(include_str!("addresses.sql"))?;
-    let timestamp =
-        crate::import::positioned(input, crate::features::Scope::Catalog, |item, position| {
+    let mut links = place_addresses::PlaceAddresses::default();
+    let timestamp = crate::import::positioned(
+        input,
+        crate::features::Scope::Catalog,
+        |item, position, shape| {
             addresses::insert(&tx, &item.feature, position)?;
+            if let Some(shape) = shape {
+                links.building(&tx, &item.feature, shape)?;
+            }
             if item.categories.is_empty() || item.feature.geometry_type == GeometryType::Line {
                 return Ok(());
             }
             item.emit(position, &mut |feature, place| {
                 insert_place(&tx, feature, place)
-                    .with_context(|| format!("importing place {:?}", feature.id.osm()))
+                    .with_context(|| format!("importing place {:?}", feature.id.osm()))?;
+                links.place(&tx, feature, position, &place.categories)
             })
-        })?;
+        },
+    )?;
+    links.finish(&tx)?;
     addresses::finish(&tx)?;
     tx.execute(
         "INSERT INTO metadata VALUES ('region_id', ?), ('build_id', ?),

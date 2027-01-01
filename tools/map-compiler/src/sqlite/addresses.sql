@@ -27,3 +27,11 @@ CREATE TABLE addresses (
     building INTEGER NOT NULL CHECK (building IN (0,1)),
     PRIMARY KEY (street_id, number, feature_id)
 ) STRICT, WITHOUT ROWID;
+
+-- NULL building_id means the place supplies its own street or locality.
+CREATE TABLE place_addresses (
+    street_id INTEGER NOT NULL REFERENCES streets(id),
+    place_id INTEGER NOT NULL REFERENCES places(id),
+    building_id INTEGER REFERENCES features(id) CHECK (building_id <> place_id),
+    PRIMARY KEY (street_id, place_id)
+) STRICT, WITHOUT ROWID;
