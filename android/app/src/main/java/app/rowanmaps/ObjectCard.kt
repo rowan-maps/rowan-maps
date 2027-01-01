@@ -37,11 +37,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
 import androidx.core.net.toUri
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import app.rowanmaps.core.ElementType
 import app.rowanmaps.core.Fact
 import app.rowanmaps.core.FactKind
+import app.rowanmaps.core.UserAction
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -59,6 +63,14 @@ internal fun ObjectCard(
     val accent = if (picker.dark) Color(0xffff9574) else Color(0xffcf4025)
     val schedule = rememberSchedule(item.feature.card)
     val scroll = rememberScrollState()
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val enabled by UserData.enabled.collectAsState()
+    LaunchedEffect(item, lifecycle, enabled) {
+        if (enabled == true) lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            delay(3_000)
+            UserData.record(item.feature.featureId, UserAction.VIEW)
+        }
+    }
     LaunchedEffect(state.currentValue) {
         if (state.currentValue == SheetValue.Hidden) picker.back()
         if (state.currentValue == SheetValue.PartiallyExpanded) scroll.scrollTo(0)
@@ -126,10 +138,9 @@ internal fun ObjectCard(
 @Composable
 private fun CardHeader(picker: MapSelection, item: Selection, schedule: Schedule?, accent: Color) {
     val ink = LocalContentColor.current
-    val context = LocalContext.current
-    val bookmarks = remember { context.getSharedPreferences("bookmarks", Context.MODE_PRIVATE) }
-    val id = item.feature.featureId.toString()
-    var saved by remember(id) { mutableStateOf(bookmarks.getBoolean(id, false)) }
+    val bookmarks by UserData.bookmarks.collectAsState()
+    val id = item.feature.featureId
+    val saved = bookmarks?.contains(id) == true
     Row(Modifier.fillMaxWidth().padding(start = if (picker.options.size > 1) 6.dp else 20.dp, end = 12.dp, bottom = 10.dp)) {
         if (picker.options.size > 1) CardButton("Назад к списку", Glyph.Back, ink, picker::back)
         Column(Modifier.weight(1f).padding(top = 4.dp)) {
@@ -148,17 +159,15 @@ private fun CardHeader(picker: MapSelection, item: Selection, schedule: Schedule
             }
         }
         CardButton(if (saved) "Удалить из закладок" else "Сохранить", Glyph.Bookmark,
-            if (saved) accent else ink, onClick = {
-                saved = !saved
-                bookmarks.edit { putBoolean(id, saved) }
-            }, filled = saved)
+            if (saved) accent else ink, onClick = { UserData.toggleBookmark(id) }, filled = saved)
         CardButton("Закрыть", Glyph.Close, ink, picker::clear)
     }
 }
 
-private fun Context.open(intent: Intent) {
+private fun Context.open(intent: Intent, onOpened: () -> Unit = {}) {
     try {
         startActivity(intent)
+        onOpened()
     } catch (_: ActivityNotFoundException) {
         Toast.makeText(this, "Нет приложения для этого действия", Toast.LENGTH_SHORT).show()
     }
@@ -179,7 +188,10 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
     val link = "https://www.openstreetmap.org/${feature.osmType.name.lowercase()}/${feature.osmId}"
     val coordinates = (feature.position ?: feature.place?.position)?.let { "${it.latE7 / 1e7}, ${it.lonE7 / 1e7}" }
     val address = card.address?.let { listOfNotNull(it, card.city).joinToString(", ") }
-    fun dial(number: String) = context.open(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+    fun contact(intent: Intent) = context.open(intent) {
+        UserData.record(feature.featureId, UserAction.CONTACT)
+    }
+    fun dial(number: String) = contact(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
     FlowRow(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -191,7 +203,7 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
         }
         if (site != null) {
             Action("Сайт", Glyph.Web, accent.takeIf { phone == null }, if (phone == null) Modifier.weight(1f) else Modifier) {
-                context.open(Intent(Intent.ACTION_VIEW, site))
+                contact(Intent(Intent.ACTION_VIEW, site))
             }
         }
         if (phone == null && site == null) {
@@ -232,7 +244,7 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
             }
             if (site != null) {
                 Detail(Glyph.Web, site.host.orEmpty(), trailing = Glyph.Link) {
-                    context.open(Intent(Intent.ACTION_VIEW, site))
+                    contact(Intent(Intent.ACTION_VIEW, site))
                 }
             }
             card.email?.let { email ->

@@ -47,6 +47,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        UserData.initialize(applicationContext)
         MapLibre.getInstance(this)
         mapView = MapView(this)
         mapView.onCreate(null)
@@ -80,6 +81,9 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
                 selection?.let { SelectionOverlay(it) }
+                if (selection?.selected == null) {
+                    Personalization(Modifier.align(Alignment.TopEnd), theme == "dark")
+                }
                 message?.let {
                     BasicText(
                         it,

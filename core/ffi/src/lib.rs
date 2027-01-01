@@ -1,6 +1,7 @@
 //! Mobile bindings for the offline region reader.
 
 mod card;
+mod user;
 pub use card::*;
 use rowan_features::{Category, FeatureId, GeometryType, OsmId, OsmType, Position};
 use rowan_region::{Region, format::category_name};
@@ -8,6 +9,7 @@ use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
 };
+pub use user::*;
 
 uniffi::setup_scaffolding!();
 
