@@ -107,7 +107,7 @@ internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boole
 }
 
 @Composable
-private fun CameraControls(
+internal fun CameraControls(
     map: MapLibreMap,
     showZoom: Boolean,
     compact: Boolean,
@@ -115,18 +115,20 @@ private fun CameraControls(
     ink: Color,
     accent: Color,
     modifier: Modifier,
-    onLayers: () -> Unit,
-    onLocate: () -> Unit,
+    onLayers: (() -> Unit)? = null,
+    onLocate: (() -> Unit)? = null,
 ) {
     var bearing by remember(map) { mutableFloatStateOf(map.cameraPosition.bearing.toFloat()) }
-    var zoomIn by remember(map) { mutableStateOf(map.cameraPosition.zoom < map.maxZoomLevel) }
-    var zoomOut by remember(map) { mutableStateOf(map.cameraPosition.zoom > map.minZoomLevel) }
+    val maxZoom = remember(map) { map.maxZoomLevel }
+    val minZoom = remember(map) { map.minZoomLevel }
+    var zoomIn by remember(map) { mutableStateOf(map.cameraPosition.zoom < maxZoom) }
+    var zoomOut by remember(map) { mutableStateOf(map.cameraPosition.zoom > minZoom) }
     DisposableEffect(map) {
         val listener = MapLibreMap.OnCameraMoveListener {
             val camera = map.cameraPosition
             bearing = camera.bearing.toFloat()
-            zoomIn = camera.zoom < map.maxZoomLevel
-            zoomOut = camera.zoom > map.minZoomLevel
+            zoomIn = camera.zoom < maxZoom
+            zoomOut = camera.zoom > minZoom
         }
         map.addOnCameraMoveListener(listener)
         onDispose { map.removeOnCameraMoveListener(listener) }
@@ -145,7 +147,7 @@ private fun CameraControls(
                 }
             }
         }
-        if (!compact || !rotated) {
+        if (onLayers != null && (!compact || !rotated)) {
             Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
                 Control("Слои карты", Glyph.Layers, ink, onClick = onLayers)
             }
@@ -163,8 +165,10 @@ private fun CameraControls(
                 }
             }
         }
-        Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
-            Control("Моё положение", Glyph.Locate, accent, onClick = onLocate)
+        if (onLocate != null) {
+            Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
+                Control("Моё положение", Glyph.Locate, accent, onClick = onLocate)
+            }
         }
     }
 }

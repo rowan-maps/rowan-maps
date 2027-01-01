@@ -7,6 +7,7 @@ import app.rowanmaps.core.FeatureInfo
 import app.rowanmaps.core.NativeRegion
 import app.rowanmaps.core.NativeUserData
 import app.rowanmaps.core.RegionInfo
+import app.rowanmaps.core.SearchArea
 import app.rowanmaps.core.SearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +15,9 @@ import org.json.JSONObject
 import org.maplibre.android.geometry.LatLngBounds
 import java.io.Closeable
 import java.io.File
+
+// The map supplements this ranked list with spatial representatives.
+internal const val SEARCH_RESULT_LIMIT = 30
 
 internal class Region(
     val info: RegionInfo,
@@ -28,10 +32,12 @@ internal class Region(
     suspend fun search(query: String, center: Coordinates, limit: Int): List<SearchResult> =
         search(query, center, limit, UserData.current())
 
-    suspend fun search(query: String, center: Coordinates, limit: Int, user: NativeUserData?): List<SearchResult> =
+    suspend fun search(
+        query: String, center: Coordinates, limit: Int, user: NativeUserData?, area: SearchArea? = null,
+    ): List<SearchResult> =
         withContext(Dispatchers.IO) {
             require(limit >= 0)
-            reader.search(query, center, limit.toUInt(), user)
+            reader.search(query, center, limit.toUInt(), user, area)
         }
 
     suspend fun lookup(featureId: Long): FeatureInfo? = withContext(Dispatchers.IO) {

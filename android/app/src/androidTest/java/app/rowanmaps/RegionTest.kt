@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.rowanmaps.core.NativeRegion
 import app.rowanmaps.core.NativeUserData
 import app.rowanmaps.core.Coordinates
+import app.rowanmaps.core.SearchArea
 import app.rowanmaps.core.RegionException
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -43,9 +44,12 @@ class RegionTest {
             assumeTrue(region.id == "ru-saint-petersburg")
             val center = Coordinates(303331054, 599348194)
             NativeUserData.open(":memory:", emptyList()).use { store ->
-                val baseline = region.search("ozon", center, 5, null)
+                val baseline = region.search("ozon", center, 5, user = null)
                 assertTrue(baseline.size >= 2)
                 val favorite = baseline[1]
+                val area = SearchArea(favorite.position, favorite.position, 0u, 0u)
+                val local = region.search("ozon", center, 1, user = null, area = area)
+                assertEquals(favorite.featureId, local.single().featureId)
                 store.setBookmark(favorite.featureId, true)
                 val first = region.search("ozon", center, 5, store).first()
                 assertEquals(favorite.featureId, first.featureId)

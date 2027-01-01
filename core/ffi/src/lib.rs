@@ -81,6 +81,14 @@ impl From<Position> for Coordinates {
 }
 
 #[derive(uniffi::Record)]
+pub struct SearchArea {
+    pub south_west: Coordinates,
+    pub north_east: Coordinates,
+    pub columns: u8,
+    pub rows: u8,
+}
+
+#[derive(uniffi::Record)]
 pub struct SearchResult {
     pub feature_id: i64,
     pub name: Option<String>,
@@ -164,6 +172,7 @@ impl NativeRegion {
         center: Coordinates,
         limit: u32,
         user: Option<Arc<NativeUserData>>,
+        area: Option<SearchArea>,
     ) -> Result<Vec<SearchResult>, RegionError> {
         let profile = user
             .as_ref()
@@ -177,13 +186,21 @@ impl NativeRegion {
             lon_e7: center.lon_e7,
             lat_e7: center.lat_e7,
         };
+        let bounds = area.map(|area| rowan_region::SearchBounds {
+            west: area.south_west.lon_e7,
+            south: area.south_west.lat_e7,
+            east: area.north_east.lon_e7,
+            north: area.north_east.lat_e7,
+            columns: area.columns,
+            rows: area.rows,
+        });
         let hits = self
             .reader
             .lock()
             .map_err(|_| RegionError::Search {
                 reason: "reader unavailable".into(),
             })?
-            .search_with_profile(&query, center, limit as usize, &profile)
+            .search_in_bounds(&query, center, limit as usize, &profile, bounds)
             .map_err(|error| RegionError::Search {
                 reason: format!("{error:#}"),
             })?;
