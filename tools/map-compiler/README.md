@@ -86,17 +86,22 @@ cargo run --locked --release -p map-compiler -- export --all-features --input da
 
 By default, `export` writes one row per place with a display point and ordered categories. `export --all-features` instead includes tagged nodes, tagged ways and `multipolygon` or `boundary` relations from the entire extract. It retains objects that cross the region boundary, objects with no recognized category (`categories: []`) and metadata from incomplete areas. `geometry_type` is inferred from the source element, closure and tags, without validating or assembling polygons. Only nodes include coordinates. The file does not contain editable topology.
 
-## Offline name search
+## Offline search
 
 `rowan_region::Region::search(query, center, limit)` matches word prefixes in any order within a single name or alias. It requires at least two letters or digits across the query. Case, whitespace and Russian `ё`/`е` are normalized. For example, `гос эрм`, `эрм гос` and `Hermitage` can all find the State Hermitage Museum. The input is plain text, not an FTS query.
+
+The reader also recognizes complete Russian and English [category phrases](../../core/region/src/search/categories.rs) independently of the map and interface language. `кофе` and `coffee shop` find nearby cafés, including bakeries with a secondary café category. `поесть` includes restaurants and fast food too. For a category alone, matching places come first in distance order, including places without names.
+
+Put a category before or after a name, brand or operator: `банкомат сбер`, `кафе север` or `север кафе`. The reader also searches the entire query as a name so that `Русский музей` can match the landmark directly.
 
 Try a query from the center of the region (output: name or matching key, primary category, distance in meters, packed feature ID):
 
 ```sh
 cargo run --locked --release -p rowan-region --example search -- data/ru-saint-petersburg "михайл зам"
+cargo run --locked --release -p rowan-region --example search -- data/ru-saint-petersburg "банкомат сбер"
 ```
 
-The reader ranks every matching place by text quality and category importance, then by great-circle distance from `center` and feature ID. The result limit applies after ranking. Multiple aliases of the same feature yield a single hit. Pass the current map center as `rowan_features::Position` and use the returned `feature_id` with `Region::lookup` for details.
+The reader ranks name matches by text quality and category importance, then by great-circle distance from `center` and feature ID. The result limit applies after ranking. Multiple aliases and categories of the same feature yield a single hit. Pass the current map center as `rowan_features::Position` and use the returned `feature_id` with `Region::lookup` for details.
 
 ## SQLite format
 

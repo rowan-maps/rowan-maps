@@ -1,7 +1,7 @@
 use crate::{Region, format};
 use anyhow::{Context, Result, ensure};
 use rowan_features::{Category, FeatureId, Position, search_key, search_words};
-use rusqlite::Connection;
+use rusqlite::{Connection, Rows, params};
 use std::{
     cmp::Reverse,
     collections::{BTreeMap, HashMap},
@@ -10,6 +10,7 @@ use std::{
 // Higher relevance first, then shorter distance and a stable feature ID.
 type Rank = (Reverse<i32>, u32, i64);
 
+mod categories;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +19,7 @@ pub struct SearchHit {
     pub feature_id: FeatureId,
     /// Original OSM `name`, if present.
     pub name: Option<String>,
-    /// Normalized name, translation, brand or other alias that matched.
+    /// Normalized matching name or alias, or the query for a category-only hit.
     pub matched_key: String,
     pub category: Category,
     pub position: Position,
@@ -26,7 +27,8 @@ pub struct SearchHit {
 }
 
 impl Region {
-    /// Search offline by word prefixes in any order within a single name.
+    /// Search offline by name, category, or both. A complete category phrase
+    /// may precede or follow the name. The literal name is always searched too.
     /// Queries with fewer than two letters or digits return no results.
     /// `center` is the map center in degrees × 10⁷.
     pub fn search(
@@ -61,75 +63,151 @@ fn search(
         "invalid search center"
     );
     let terms = search_words(&query).collect::<Vec<_>>();
-    // Only letters, digits and marks enter the quoted FTS expression. Operators
-    // such as OR and NOT in a user's query are ordinary words.
-    let expression = terms
-        .iter()
-        .map(|word| format!("\"{word}\"*"))
-        .collect::<Vec<_>>()
-        .join(" AND ");
     if !db.table_exists(None, c"search_fts")? {
         let savepoint = db.savepoint()?;
         format::build_name_index(&savepoint)?;
         savepoint.commit()?;
     }
-    // Drive the join from matching names into the (key, place_id) primary key.
-    // A SQL LIMIT here would discard nearby branches with larger IDs.
-    let mut statement = db.prepare_cached(
-        "SELECT p.id, p.name, f.key, p.category, p.lon_e7, p.lat_e7
+    let intent = categories::split(&terms);
+    let mut results = Results {
+        center,
+        limit,
+        best: BTreeMap::new(),
+        retained: HashMap::new(),
+    };
+    // Keep literal name matches even when the name contains a category word.
+    let mut names = db.prepare_cached(
+        "WITH wanted AS (SELECT value FROM json_each(?2))
+         SELECT p.id, p.name, f.key, p.category, p.lon_e7, p.lat_e7
          FROM search_fts f
          CROSS JOIN search_names s ON s.key=f.key
          CROSS JOIN places p ON p.id=s.place_id
-         WHERE search_fts MATCH ?",
+         WHERE search_fts MATCH ?1 AND (
+            ?2 IS NULL OR p.category IN wanted OR EXISTS (
+                SELECT 1 FROM extra_categories e
+                WHERE e.place_id=p.id AND e.category IN wanted
+            )
+         )",
     )?;
-    let mut rows = statement.query([expression])?;
-    let mut best = BTreeMap::<Rank, SearchHit>::new();
-    let mut retained = HashMap::<i64, Rank>::new();
-    while let Some(row) = rows.next()? {
-        let id = row.get::<_, i64>(0)?;
-        let name = row.get_ref(1)?.as_str_or_null()?;
-        let key = row.get_ref(2)?.as_str()?;
-        let category = format::category(row.get_ref(3)?.as_str()?)?;
-        let position = Position {
-            lon_e7: row.get(4)?,
-            lat_e7: row.get(5)?,
-        };
-        let score = relevance(&query, &terms, key, name, category);
-        let distance_m = distance(center, position);
-        let rank = (Reverse(score), distance_m, id);
-        if best.len() == limit
-            && best
-                .last_key_value()
-                .is_some_and(|(worst, _)| rank > *worst)
-        {
-            continue;
-        }
-        // A place can match several aliases. Only its best match is retained.
-        if let Some(previous) = retained.get(&id) {
-            if (*previous, best[previous].matched_key.as_str()) <= (rank, key) {
-                continue;
-            }
-            best.remove(previous);
-        }
-        retained.insert(id, rank);
-        best.insert(
-            rank,
-            SearchHit {
-                feature_id: FeatureId::from_raw(id).context("invalid place ID")?,
-                name: name.map(str::to_owned),
-                matched_key: key.to_owned(),
-                category,
-                position,
-                distance_m,
-            },
-        );
-        if best.len() > limit
-            && let Some((_, removed)) = best.pop_last()
-        {
-            retained.remove(&removed.feature_id.raw());
+    results.collect(
+        names.query(params![expression(&terms), rusqlite::types::Null])?,
+        &query,
+        &terms,
+        false,
+    )?;
+    if let Some((categories, rest)) = intent {
+        let wanted = serde_json::to_string(categories)?;
+        if rest.is_empty() {
+            // Scan the small secondary table separately, not once per place.
+            let mut nearby = db.prepare_cached(
+                "WITH wanted AS (SELECT value FROM json_each(?1))
+                 SELECT id,name,NULL,category,lon_e7,lat_e7 FROM places WHERE category IN wanted
+                 UNION ALL
+                 SELECT p.id,p.name,NULL,p.category,p.lon_e7,p.lat_e7
+                 FROM extra_categories e JOIN places p ON p.id=e.place_id
+                 WHERE e.category IN wanted",
+            )?;
+            results.collect(nearby.query([wanted])?, &query, rest, true)?;
+        } else {
+            results.collect(
+                names.query(params![expression(rest), wanted])?,
+                &rest.join(" "),
+                rest,
+                true,
+            )?;
         }
     }
-    Ok(best.into_values().collect())
+    Ok(results.best.into_values().collect())
+}
+
+fn expression(terms: &[&str]) -> String {
+    // Only letters, digits and marks enter the quoted FTS expression.
+    terms
+        .iter()
+        .map(|word| format!("\"{word}\"*"))
+        .collect::<Vec<_>>()
+        .join(" AND ")
+}
+
+// Both search paths compete for the same bounded top list. A SQL LIMIT
+// before ranking would discard nearby branches with larger IDs.
+struct Results {
+    center: Position,
+    limit: usize,
+    best: BTreeMap<Rank, SearchHit>,
+    retained: HashMap<i64, Rank>,
+}
+
+impl Results {
+    fn collect(
+        &mut self,
+        mut rows: Rows<'_>,
+        query: &str,
+        terms: &[&str],
+        by_category: bool,
+    ) -> Result<()> {
+        let Self {
+            center,
+            limit,
+            best,
+            retained,
+        } = self;
+        while let Some(row) = rows.next()? {
+            let id = row.get::<_, i64>(0)?;
+            let name = row.get_ref(1)?.as_str_or_null()?;
+            let matched = row.get_ref(2)?.as_str_or_null()?;
+            let key = matched.unwrap_or(query);
+            let category = format::category(row.get_ref(3)?.as_str()?)?;
+            let position = Position {
+                lon_e7: row.get(4)?,
+                lat_e7: row.get(5)?,
+            };
+            let score = if !by_category {
+                relevance(query, terms, key, name, category)
+            } else if terms.is_empty() {
+                // All category hits precede incidental name matches and tie on score.
+                500
+            } else {
+                // Preserve full landmark names (340+). Within a category a bank
+                // operator or brand counts as much as the primary name.
+                if key.starts_with(query) { 330 } else { 300 }
+            };
+            let distance_m = distance(*center, position);
+            let rank = (Reverse(score), distance_m, id);
+            if best.len() == *limit
+                && best
+                    .last_key_value()
+                    .is_some_and(|(worst, _)| rank > *worst)
+            {
+                continue;
+            }
+            // A place can match several aliases. Only its best match is retained.
+            if let Some(previous) = retained.get(&id) {
+                if (*previous, best[previous].matched_key.as_str()) <= (rank, key) {
+                    continue;
+                }
+                best.remove(previous);
+            }
+            retained.insert(id, rank);
+            best.insert(
+                rank,
+                SearchHit {
+                    feature_id: FeatureId::from_raw(id).context("invalid place ID")?,
+                    name: name.map(str::to_owned),
+                    matched_key: key.to_owned(),
+                    category,
+                    position,
+                    distance_m,
+                },
+            );
+            if best.len() > *limit
+                && let Some((_, removed)) = best.pop_last()
+            {
+                retained.remove(&removed.feature_id.raw());
+            }
+        }
+        Ok(())
+    }
 }
 
 fn relevance(
