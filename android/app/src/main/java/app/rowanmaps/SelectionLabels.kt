@@ -28,6 +28,9 @@ internal val Selection.kind: String
 internal val Selection.title: String
     get() {
         val tags = feature.tags
+        if (feature.place?.categories?.firstOrNull() == "building") {
+            buildingTitle(tags)?.let { return it }
+        }
         tags["name"]?.takeIf { it.isNotBlank() }?.let { return it }
         if (hit.source == "buildings" || hit.source == "addresses") {
             feature.card.address?.let { return it }
@@ -36,7 +39,19 @@ internal val Selection.title: String
         return kind
     }
 
+private val buildingNames = listOf("name", "name:ru", "building:name", "addr:housename",
+    "official_name", "loc_name", "short_name", "alt_name", "name:en")
+private val localizedName = Regex("name:[a-z]{2,3}(-[A-Za-z0-9]+)*")
+
+internal fun buildingTitle(tags: Map<String, String>): String? =
+    buildingNames.firstNotNullOfOrNull { tags[it]?.takeIf(String::isNotBlank) }
+        ?: tags.keys.sorted().firstNotNullOfOrNull { key ->
+            if (localizedName.matches(key)) tags[key]?.takeIf(String::isNotBlank) else null
+        }
+        ?: tags["old_name"]?.takeIf(String::isNotBlank)?.let { "Ранее: $it" }
+
 internal fun placeType(category: String?) = when (category) {
+    "building" -> "Здание"
     "airport" -> "Аэропорт"
     "railway_station" -> "Железнодорожная станция"
     "railway_halt" -> "Железнодорожная платформа"
