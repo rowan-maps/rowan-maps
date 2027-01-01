@@ -16,7 +16,7 @@
 
 pub mod format;
 mod search;
-pub use search::{SearchBounds, SearchHit};
+pub use search::{AddressHit, SearchBounds, SearchHit};
 #[cfg(test)]
 mod tests;
 
@@ -34,6 +34,8 @@ pub struct Region {
     db: Connection,
     decoder: TagDecoder,
     search_words: Option<fst::Set<Vec<u8>>>,
+    street_words: Option<fst::Set<Vec<u8>>>,
+    localities: Option<std::collections::HashSet<String>>,
 }
 
 #[derive(Debug)]
@@ -91,6 +93,8 @@ impl Region {
             db,
             decoder,
             search_words: None,
+            street_words: None,
+            localities: None,
         })
     }
 
