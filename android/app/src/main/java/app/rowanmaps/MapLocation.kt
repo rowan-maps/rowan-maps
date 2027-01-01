@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
+import android.hardware.SensorManager
 import android.location.Location
 import android.location.LocationManager
 import android.os.Build
@@ -30,6 +31,7 @@ import org.maplibre.android.location.LocationComponentActivationOptions
 import org.maplibre.android.location.LocationComponentOptions
 import org.maplibre.android.location.OnCameraTrackingChangedListener
 import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import java.util.concurrent.TimeUnit
@@ -39,6 +41,9 @@ internal fun Context.hasLocationPermission() =
 
 internal fun resumeFollowing(following: Boolean, paused: Long, now: Long) =
     following || paused == 0L || now - paused > TimeUnit.DAYS.toMillis(1)
+
+internal fun resumeHeading(following: Boolean, heading: Boolean, paused: Long, now: Long) =
+    following && heading && paused > 0 && now - paused in 0..TimeUnit.DAYS.toMillis(1)
 
 internal fun Location.usableFix(now: Long, previous: Location?, approximate: Boolean = false): Boolean {
     // Android throttles approximate updates to roughly one per ten minutes.
@@ -67,6 +72,10 @@ internal class MapLocation(
     private var requested = false
     private var pending = false
     private var resumeZoom: Double? = null
+    private var restoreHeading = false
+    private var compass: MapCompass? = null
+    var headingUp by mutableStateOf(false)
+        private set
     private var fix: Location? = null
     private var timeout: Job? = null
     var following by mutableStateOf(false)
@@ -87,9 +96,11 @@ internal class MapLocation(
         active = true
         if (!context.hasLocationPermission()) return
         val wasFollowing = camera.getBoolean("$key.follow", false)
+        val paused = camera.getLong("$key.paused", 0L)
+        val now = System.currentTimeMillis()
+        restoreHeading = !requested && resumeHeading(wasFollowing, camera.getBoolean("$key.heading", false), paused, now)
         resumeZoom = if (wasFollowing && !requested) camera.getFloat("$key.followZoom", 15f).toDouble() else null
-        pending = requested || !browsing && resumeFollowing(wasFollowing,
-            camera.getLong("$key.paused", 0L), System.currentTimeMillis())
+        pending = requested || !browsing && resumeFollowing(wasFollowing, paused, now)
         start()
     }
 
@@ -98,6 +109,7 @@ internal class MapLocation(
         camera.edit {
             putLong("$key.paused", System.currentTimeMillis())
             putBoolean("$key.follow", following || pending)
+            putBoolean("$key.heading", headingUp || (pending && restoreHeading))
             if (following) putFloat("$key.followZoom", picker.map.cameraPosition.zoom.toFloat())
         }
         manager.removeUpdates(this)
@@ -112,18 +124,37 @@ internal class MapLocation(
 
     private fun browse() {
         pending = false
+        restoreHeading = false
         requested = false
         waiting = false
         timeout?.cancel()
         if (following) component.cameraMode = CameraMode.NONE
         following = false
+        headingUp = false
     }
 
     fun locate() {
+        if (following) {
+            if (!headingUp && compass == null) {
+                notify("На устройстве нет компаса")
+                return
+            }
+            follow(!headingUp, null)
+            return
+        }
         resumeZoom = null
+        restoreHeading = false
         requested = true
         pending = true
         if (active) start()
+    }
+
+    private fun follow(rotate: Boolean, zoom: Double?) {
+        val mode = if (rotate) CameraMode.TRACKING_COMPASS else CameraMode.TRACKING
+        val bearing = if (rotate) compass?.lastHeading?.toDouble() else 0.0
+        // MapLibre applies the transition bearing only on entry into tracking.
+        if (following) component.cameraMode = CameraMode.NONE
+        component.setCameraMode(mode, 350L, zoom, bearing, 0.0, if (rotate) compass else null)
     }
 
     @SuppressLint("MissingPermission")
@@ -197,19 +228,36 @@ internal class MapLocation(
             val options = LocationComponentOptions.builder(context)
                 .foregroundTintColor(blue).backgroundTintColor(android.graphics.Color.WHITE)
                 .accuracyColor(blue).accuracyAlpha(0.16f)
+                .bearingDrawable(R.drawable.location_sector).bearingOnTop(false)
+                .compassAnimationEnabled(true)
                 .enableStaleState(true).staleStateTimeout(if (approximate) 600_000L else 60_000L).build()
             component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style)
                 .useDefaultLocationEngine(false).locationComponentOptions(options).build())
+            if (context.getSystemService(SensorManager::class.java)?.hasCompass() == true) {
+                component.compassEngine?.let { source ->
+                    val engine = MapCompass(source)
+                    compass = engine
+                    component.compassEngine = engine
+                    component.renderMode = RenderMode.COMPASS
+                }
+            }
             component.addOnCameraTrackingChangedListener(object : OnCameraTrackingChangedListener {
-                override fun onCameraTrackingChanged(mode: Int) { following = mode != CameraMode.NONE }
-                override fun onCameraTrackingDismissed() { following = false }
+                override fun onCameraTrackingChanged(mode: Int) {
+                    following = mode != CameraMode.NONE
+                    headingUp = mode == CameraMode.TRACKING_COMPASS
+                }
+                override fun onCameraTrackingDismissed() {
+                    following = false
+                    headingUp = false
+                }
             })
         }
+        compass?.setPosition(location)
         if (!component.isLocationComponentEnabled) component.isLocationComponentEnabled = true
         component.forceLocationUpdate(location)
         if (pending && !browsing && picker.selected == null) {
             val zoom = resumeZoom ?: if (location.accuracy > 500) 12.0 else maxOf(15.0, picker.map.cameraPosition.zoom)
-            component.setCameraMode(CameraMode.TRACKING, 400L, zoom, 0.0, 0.0, null)
+            follow(restoreHeading && compass != null, zoom)
         }
         pending = false
         requested = false

@@ -42,7 +42,9 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. The bookmark list and map layers are previews in this build.
 
-Tap “Моё положение” to request foreground location access and center the map. A blue dot and accuracy circle show the device position. Approximate access is supported. Dragging the map stops following; the zoom buttons preserve it. Opening search or a card takes priority over an outstanding location request.
+Tap “Моё положение” to request foreground location access and center the map. A blue dot and accuracy circle show the device position. Approximate access is supported. On devices with a compass, a blue sector shows the direction the device faces. Tap again to rotate the map with the device, then tap once more to return to north up. The compass appears to the left of the location button only when the map is rotated. Its red tip points north.
+
+The location arrow is gray while browsing, blue while following, and upright with two guide marks in heading mode. Dragging the map stops following; the zoom buttons preserve it. Opening search or a card takes priority over an outstanding location request.
 
 With permission, Rowan resumes location updates when the app returns to the foreground. It restores the previous camera mode for up to 24 hours, then recenters when a fresh position is available inside the installed region. Positions outside the map leave the camera where it is. Updates stop when the activity pauses. The app does not record a location history or request background location or Internet access.
 
