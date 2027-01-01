@@ -89,7 +89,7 @@ internal fun SelectionOverlay(picker: MapSelection) {
                 val maxY = height - panelHeight - bottom
                 if (minY > maxY || width < 2 * margin) return@LaunchedEffect
                 val dx = p.x - p.x.coerceIn(margin, width - margin)
-                val dy = p.y - p.y.coerceIn(minY, maxY)
+                val dy = p.y - if (selected.centerAboveCard) (minY + maxY) / 2 else p.y.coerceIn(minY, maxY)
                 if (dx != 0f || dy != 0f) {
                     val center = map.projection.fromScreenLocation(PointF(width / 2f + dx, height / 2f + dy))
                     map.easeCamera(CameraUpdateFactory.newLatLng(center), 240)

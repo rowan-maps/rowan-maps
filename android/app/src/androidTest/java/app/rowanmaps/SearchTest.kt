@@ -6,6 +6,15 @@ import org.junit.Test
 
 class SearchTest {
     @Test
+    fun namedBuildingsUseTheirOwnTitleAndCategory() {
+        assertEquals("Здание", placeType("building"))
+        assertEquals("Дом Бенуа", buildingTitle(mapOf("addr:housename" to "Дом Бенуа")))
+        assertEquals("ЖК «Лето»", buildingTitle(mapOf("building:name" to "ЖК «Лето»")))
+        assertEquals("Дом", buildingTitle(mapOf("name" to "Дом", "old_name" to "Приют")))
+        assertNull(buildingTitle(mapOf("name:signed" to "yes")))
+    }
+
+    @Test
     fun historyKeepsSelectionsSeparateFromQueriesAndBookmarks() {
         NativeUserData.open(":memory:", listOf(8L)).use { store ->
             store.rememberQuery("region", "Кафе", 1)

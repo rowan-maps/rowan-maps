@@ -9,6 +9,7 @@ import androidx.compose.runtime.setValue
 import androidx.core.graphics.toColorInt
 import app.rowanmaps.core.ElementType
 import app.rowanmaps.core.FeatureInfo
+import app.rowanmaps.core.Geometry
 import app.rowanmaps.core.osmFeatureId
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
@@ -70,6 +71,7 @@ internal class Selection(
     val feature: FeatureInfo,
     val color: Int,
     val icon: Bitmap?,
+    val centerAboveCard: Boolean = false,
 ) {
     val anchor = feature.place?.position?.takeIf { hit.source == "places" }?.let {
         LatLng(it.latE7 / 1e7, it.lonE7 / 1e7)
@@ -182,20 +184,29 @@ internal class MapSelection(
     fun markerIcon(category: String): Bitmap? =
         region.markers.optJSONObject(category)?.let { style.getImage(it.getString("icon")) }
 
-    private fun selectionFor(hit: Hit, feature: FeatureInfo): Selection {
+    private fun selectionFor(hit: Hit, feature: FeatureInfo, centerAboveCard: Boolean = false): Selection {
         val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.shape == Shape.POINT }
         val marker = category?.let(region.markers::optJSONObject)
         val color = marker?.getString(if (dark) "dark" else "light") ?: accent
-        return Selection(hit, feature, color.toColorInt(), category?.let(::markerIcon))
+        return Selection(hit, feature, color.toColorInt(), category?.let(::markerIcon), centerAboveCard)
     }
 
     fun openPlace(feature: FeatureInfo) {
-        val position = feature.place?.position ?: return
+        val place = feature.place ?: return
+        val position = place.position
         val point = LatLng(position.latE7 / 1e7, position.lonE7 / 1e7)
-        val hit = Hit(feature.featureId, "places", Shape.POINT, point, null)
+        // Search-only buildings have no POI tile. Select their basemap
+        // geometry using its unpacked OSM identity, just as a map tap does.
+        val building = place.categories.firstOrNull() == "building" && feature.geometryType == Geometry.AREA
+        val hit = if (building) {
+            Hit(feature.osmId, "buildings", Shape.AREA, point, feature.osmType)
+        } else {
+            Hit(feature.featureId, "places", Shape.POINT, point, null)
+        }
         clear()
-        map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, maxOf(16.0, map.cameraPosition.zoom)))
-        show(selectionFor(hit, feature))
+        val zoom = if (building) 16.0 else maxOf(16.0, map.cameraPosition.zoom)
+        map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
+        show(selectionFor(hit, feature, centerAboveCard = building))
     }
 
     fun select(option: Selection) {

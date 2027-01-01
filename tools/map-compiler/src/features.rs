@@ -86,7 +86,19 @@ impl Candidate {
         }
         let mut categories = classify(tags.clone());
         if scope == Scope::Places {
+            let building = categories.contains(&Category::Building);
             categories.retain(|c| c.is_place());
+            // Named buildings are searchable even without a POI. Never
+            // replace or duplicate an existing destination such as a museum.
+            if categories.is_empty()
+                && building
+                && tags.clone().any(|(key, value)| {
+                    crate::sqlite::is_building_name(key)
+                        && value.split(';').any(|name| !name.trim().is_empty())
+                })
+            {
+                categories.push(Category::Building);
+            }
             if categories.is_empty() {
                 return Ok(None);
             }
@@ -144,4 +156,45 @@ pub fn node_position(element: &Element<'_>) -> Option<(i64, Position)> {
         _ => return None,
     };
     Some((id, Position { lon_e7, lat_e7 }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn named_buildings_are_fallback_destinations() -> Result<()> {
+        let candidate = |tags: &[(&str, &str)]| {
+            Candidate::new(
+                Scope::Places,
+                OsmType::Relation,
+                GeometryType::Area,
+                7_360_389,
+                Some(1),
+                tags.iter().copied(),
+            )
+        };
+        let building = ("building", "commercial");
+        for key in [
+            "name",
+            "name:ru",
+            "alt_name",
+            "building:name",
+            "addr:housename",
+        ] {
+            let item = candidate(&[building, (key, "Бизнес-центр «Бенуа»")])?.unwrap();
+            assert_eq!(item.categories, [Category::Building]);
+        }
+        for tag in [
+            ("addr:housenumber", "2"),
+            ("operator", "Компания"),
+            ("name:signed", "yes"),
+            ("name", "  "),
+        ] {
+            assert!(candidate(&[building, tag])?.is_none());
+        }
+        let cafe = candidate(&[building, ("name", "Север"), ("amenity", "cafe")])?.unwrap();
+        assert_eq!(cafe.categories, [Category::Cafe]);
+        Ok(())
+    }
 }

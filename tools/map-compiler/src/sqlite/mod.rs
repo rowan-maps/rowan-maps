@@ -1,7 +1,7 @@
 mod compression;
 
 use anyhow::{Context, Result, ensure};
-use rowan_features::{Feature, GeometryType, Place, Position, search_key};
+use rowan_features::{Feature, GeometryType, Place, Position, search_key, search_words};
 use rowan_region::format::category_name;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use std::{collections::BTreeSet, path::Path};
@@ -109,31 +109,55 @@ fn insert_place(tx: &Transaction<'_>, feature: &Feature, place: &Place) -> Resul
             .execute(params![id, i + 1, category_name(category)?])?;
     }
     let mut names = tx.prepare_cached("INSERT INTO search_names VALUES (?,?)")?;
-    let keys: BTreeSet<_> = feature
-        .tags
-        .iter()
-        .filter(|(k, _)| is_search_name(k))
-        .flat_map(|(_, v)| v.split(';'))
-        .map(search_key)
-        .filter(|s| !s.is_empty())
-        .collect();
+    let mut keys = BTreeSet::new();
+    for (tag, value) in &feature.tags {
+        let is_name = if *primary == rowan_features::Category::Building {
+            is_building_name(tag)
+        } else {
+            is_object_name(tag)
+        };
+        if !is_name && !matches!(tag.as_str(), "operator" | "brand") {
+            continue;
+        }
+        for key in value.split(';').map(search_key).filter(|s| !s.is_empty()) {
+            if is_name && let Some(alias) = business_centre_alias(&key) {
+                keys.insert(alias);
+            }
+            keys.insert(key);
+        }
+    }
     for key in keys {
         names.execute(params![key, id])?;
     }
     Ok(())
 }
 
-fn is_search_name(key: &str) -> bool {
+// Index the alternate prefix within a single name, keeping the OSM title
+// and the distinction between e.g. a business centre and a shop intact.
+fn business_centre_alias(key: &str) -> Option<String> {
+    let mut words = search_words(key);
+    let prefix = match words.next()? {
+        "бц" => "бизнес центр",
+        "бизнесцентр" => "бц",
+        "бизнес" if words.next()? == "центр" => "бц",
+        _ => return None,
+    };
+    let mut alias = prefix.to_owned();
+    for word in words {
+        alias.push(' ');
+        alias.push_str(word);
+    }
+    Some(alias)
+}
+
+pub(crate) fn is_building_name(key: &str) -> bool {
+    matches!(key, "building:name" | "addr:housename") || is_object_name(key)
+}
+
+fn is_object_name(key: &str) -> bool {
     if matches!(
         key,
-        "name"
-            | "alt_name"
-            | "loc_name"
-            | "old_name"
-            | "official_name"
-            | "short_name"
-            | "operator"
-            | "brand"
+        "name" | "alt_name" | "loc_name" | "old_name" | "official_name" | "short_name"
     ) {
         return true;
     }
@@ -155,6 +179,49 @@ pub(crate) fn name_locale(key: &str) -> Option<&str> {
 mod tests {
     use super::*;
     use rowan_features::{Category, FeatureId};
+
+    #[test]
+    fn business_centres_match_full_and_abbreviated_names_without_becoming_markers() -> Result<()> {
+        let mut db = Connection::open_in_memory()?;
+        let tx = db.transaction()?;
+        tx.execute_batch(include_str!("schema.sql"))?;
+        for (id, name) in [(29441558, "Бизнес-центр «Бенуа»"), (29441574, "БЦ Бенуа")]
+        {
+            let feature = Feature {
+                id: FeatureId::from_raw(id).unwrap(),
+                osm_version: Some(1),
+                geometry_type: GeometryType::Area,
+                tags: [
+                    ("name".to_owned(), name.to_owned()),
+                    ("building".to_owned(), "office".to_owned()),
+                ]
+                .into(),
+            };
+            let place = Place {
+                feature_id: feature.id,
+                position: Position {
+                    lon_e7: 303_000_000,
+                    lat_e7: 600_000_000,
+                },
+                categories: vec![Category::Building],
+            };
+            insert_feature(&tx, &feature, None)?;
+            insert_place(&tx, &feature, &place)?;
+        }
+        rowan_region::format::build_name_index(&tx)?;
+        for query in ["бизнес* AND центр* AND бенуа*", "бц* AND бенуа*"] {
+            let mut statement = tx.prepare(
+                "SELECT DISTINCT place_id FROM search_fts JOIN search_names USING(key)
+                WHERE search_fts MATCH ? ORDER BY place_id",
+            )?;
+            let ids = statement
+                .query_map([query], |row| row.get::<_, i64>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            assert_eq!(ids, [29441558, 29441574], "{query}");
+        }
+        assert!(crate::places::read_points(&tx)?.0.is_empty());
+        Ok(())
+    }
 
     #[test]
     fn aliases_are_deduplicated_per_object_without_modifying_tags() {

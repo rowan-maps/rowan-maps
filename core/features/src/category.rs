@@ -143,8 +143,8 @@ impl Category {
         }
     }
 
-    /// Eligibility for catalog lookup (including category searches), independent
-    /// of rendering, access restrictions, and whether a name is available.
+    /// Categories that qualify for the catalog even without a name. The
+    /// compiler can also include named buildings as a search-only fallback.
     pub const fn is_place(self) -> bool {
         use Category::*;
         !matches!(

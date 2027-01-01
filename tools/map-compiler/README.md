@@ -77,6 +77,8 @@ cargo run --locked --release -p map-compiler -- features --input data/spb.osm.pb
 
 The default catalog includes destinations and amenities such as bicycle parking, drinking water, benches, charging stations and campsites. A feature can have both catalog and non-catalog categories: a café in a building keeps `building` in its tags but only `cafe` in its list of place categories. Access restrictions are preserved as tags. Inclusion in the catalog does not imply public access or visibility in every map style.
 
+Buildings with a name but no other place category get a search-only `building` entry. Names include translations, aliases, `building:name` and `addr:housename`. A street and house number alone do not qualify. These entries do not generate POI tiles. Rebuild older maps to include their search positions. Russian names starting with `Бизнес-центр` or `БЦ` can be found with either prefix.
+
 To inspect catalog entries or source features independently, run:
 
 ```sh

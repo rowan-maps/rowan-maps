@@ -61,6 +61,13 @@ private val shortcuts = listOf(
 
 @Composable
 private fun PlaceIcon(picker: MapSelection, category: String, modifier: Modifier) {
+    if (category == "building") {
+        Box(modifier.background(LocalContentColor.current.copy(alpha = 0.08f), CircleShape),
+            contentAlignment = Alignment.Center) {
+            CardIcon(Glyph.Building, LocalContentColor.current)
+        }
+        return
+    }
     val bitmap = remember(picker, category) { picker.markerIcon(category)?.asImageBitmap() }
     if (bitmap != null) Image(bitmap, null, modifier)
     else CardIcon(Glyph.Pin, LocalContentColor.current, modifier)
@@ -202,7 +209,8 @@ internal fun SearchPlaceRow(
     val place = feature
     val category = result?.category ?: place?.place?.categories?.firstOrNull()
     val kind = placeType(category)
-    val title = result?.name ?: place?.tags?.get("name") ?: place?.tags?.get("brand")
+    val title = if (category == "building" && place != null) buildingTitle(place.tags) ?: kind
+        else result?.name ?: place?.tags?.get("name") ?: place?.tags?.get("brand")
         ?: place?.tags?.get("operator") ?: kind
     val subtitle = if (loaded && place?.place == null) "Место недоступно на этой карте"
         else listOfNotNull(kind.takeUnless { it == title }, place?.card?.address ?: place?.card?.city)
@@ -240,7 +248,7 @@ private fun SearchRow(
         Column(Modifier.weight(1f).padding(horizontal = 13.dp, vertical = 10.dp)) {
             Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
-                Text(subtitle, fontSize = 14.sp, color = ink.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(subtitle, fontSize = 14.sp, color = ink.copy(alpha = 0.7f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
         trailing()
