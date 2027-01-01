@@ -150,19 +150,22 @@ private fun CardHeader(
     val bookmarks by UserData.bookmarks.collectAsState()
     val id = item.feature.featureId
     val saved = bookmarks?.contains(id) == true
+    val position = picker.userPosition
+    val distance = remember(position, item.anchor) { displayDistance(position, item.anchor) }
     Row(Modifier.fillMaxWidth().padding(start = if (backLabel != null) 6.dp else 20.dp, end = 12.dp, bottom = 10.dp)) {
         if (backLabel != null) CardButton(backLabel, Glyph.Back, ink, picker::back)
         Column(Modifier.weight(1f).padding(top = 4.dp)) {
             BasicText(item.title, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 style = TextStyle(ink, 24.sp, FontWeight.Bold, letterSpacing = (-0.5).sp))
             FlowRow(Modifier.padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (item.title != item.kind) {
-                    BasicText(item.kind, style = TextStyle(ink.copy(alpha = 0.72f), 15.sp))
+                val summary = listOfNotNull(item.kind.takeUnless { it == item.title }, distance).joinToString("  ·  ")
+                if (summary.isNotEmpty()) {
+                    BasicText(summary, style = TextStyle(ink.copy(alpha = 0.72f), 15.sp))
                 }
                 if (schedule != null) {
                     val color = if (!schedule.open) ink.copy(alpha = 0.8f)
                         else if (picker.dark) Color(0xff6addac) else Color(0xff107952)
-                    val separator = if (item.title == item.kind) "" else "·  "
+                    val separator = if (summary.isEmpty()) "" else "·  "
                     BasicText(separator + schedule.status, style = TextStyle(color, 15.sp, FontWeight.SemiBold))
                 }
             }

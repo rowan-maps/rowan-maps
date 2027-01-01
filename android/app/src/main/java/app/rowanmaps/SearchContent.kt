@@ -37,6 +37,16 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import org.maplibre.android.geometry.LatLng
+import kotlin.math.roundToLong
+
+// The native distance is relative to the ranking origin. When browsing
+// another area, the user still needs the distance from their own position.
+internal fun displayDistance(user: LatLng?, target: LatLng, fallback: Long? = null): String? {
+    val meters = user?.distanceTo(target)?.roundToLong() ?: fallback ?: return null
+    return if (meters < 1000) "$meters м"
+        else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000.0)
+}
 
 // Display labels may be plural; queries must be complete category aliases.
 private data class Shortcut(val category: String, val label: String, val query: String = label)
@@ -248,9 +258,10 @@ private fun SearchPlaceRow(
         else result?.name ?: place?.tags?.get("name") ?: place?.tags?.get("brand")
         ?: place?.tags?.get("operator") ?: kind
     val available = place != null && (place.place != null || address != null)
-    val distance = result?.distanceM?.toLong()?.let { meters ->
-        if (meters < 1000) "$meters м"
-        else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000.0)
+    val user = picker.userPosition
+    val target = row?.position ?: place?.place?.position
+    val distance = remember(user, target, result?.distanceM) {
+        target?.let { displayDistance(user, it.latLng(), result?.distanceM?.toLong()) }
     }
     val canComplete = complete != null && address != null && address.number == null
     val subtitle = if (loaded && !available) "Место недоступно на этой карте"

@@ -1,11 +1,27 @@
 package app.rowanmaps
 
+import android.graphics.PointF
 import app.rowanmaps.core.NativeUserData
+import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.junit.Assert.*
 import org.junit.Test
 
 class SearchTest {
+    @Test
+    fun hiddenLocationChangesRankingButNotTheDisplayedDistance() {
+        val view = SearchViewport(400, 900, 30, 600)
+        val center = LatLng(59.93, 30.33)
+        val user = LatLng(59.94, 30.33)
+        assertEquals(user, view.rankFrom(center, user) { PointF(10f, 50f) })
+        assertEquals(center, view.rankFrom(center, user) { PointF(200f, 640f) })
+        assertEquals(center, view.rankFrom(center, user) { PointF(-2f, 450f) })
+        assertEquals(center, view.rankFrom(center, null) { error("no projection without a fix") })
+        assertEquals("1,1 км", displayDistance(user, center, 8))
+        assertEquals("8 м", displayDistance(null, center, 8))
+        assertNull(displayDistance(null, center))
+    }
+
     @Test
     fun zoomOutExpandsAroundTheCameraRatherThanTheSheet() {
         // The map is 400 × 900, with 300 pixels covered by the sheet.
