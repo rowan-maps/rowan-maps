@@ -30,12 +30,15 @@ pub struct Cache {
 }
 
 impl Cache {
+    pub fn directory(&self, output: &Path) -> PathBuf {
+        self.cache_dir
+            .clone()
+            .unwrap_or_else(|| output.with_file_name(".rowan-cache"))
+    }
+
     pub fn prepare(&self, input: &Path, output: &Path, work: &Path) -> Result<Option<PathBuf>> {
         let region = bounds(input)?;
-        let dir = self
-            .cache_dir
-            .clone()
-            .unwrap_or_else(|| output.with_file_name(".rowan-cache"));
+        let dir = self.directory(output);
         // Creating a nested cache would publish an unfinished region directory.
         let destination = work
             .canonicalize()?

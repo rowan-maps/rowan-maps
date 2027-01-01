@@ -90,9 +90,31 @@ fn build_with_way(dir: &Path, way: u64) -> Result<std::process::Output> {
         "#!/bin/sh\nwhile [ \"$1\" != --output ]; do shift || exit 1; done\ncp \"$BASE\" \"$2\"\n",
     )?;
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700))?;
+    // Real Valhalla 3.9.3 output from basemap.osm.pbf. Keep the ordinary
+    // package tests independent of the host tools and their spatial databases.
+    let tools = tempfile::tempdir()?;
+    let builder = tools.path().join("valhalla_build_tiles");
+    fs::write(
+        &builder,
+        r#"#!/bin/sh
+set -eu
+mkdir -p tiles/0/003 tiles/2/000/863
+cp "$FIXTURES/level0.gph" tiles/0/003/382.gph
+cp "$FIXTURES/level2.gph" tiles/2/000/863/401.gph
+"#,
+    )?;
+    fs::set_permissions(&builder, fs::Permissions::from_mode(0o700))?;
+    for db in ["admin.sqlite", "tz.sqlite"] {
+        fs::File::create(tools.path().join(db))?;
+    }
     Ok(build(&dir.join("region"))
         .arg("--tilemaker")
         .arg(&program)
+        .arg("--valhalla")
+        .arg(builder)
+        .arg("--cache-dir")
+        .arg(tools.path())
+        .env("FIXTURES", Path::new("tests").canonicalize()?)
         .env("BASE", base)
         .output()?)
 }
@@ -216,6 +238,12 @@ fn legacy_region_gets_the_same_search_without_rewriting_the_catalog() -> Result<
     let before = fs::read(&catalog)?;
     let file = path.join("manifest.json");
     let mut manifest: Value = serde_json::from_slice(&fs::read(&file)?)?;
+    manifest["format_version"] = 1.into();
+    manifest["files"]
+        .as_object_mut()
+        .unwrap()
+        .remove("routing.tar");
+    fs::remove_file(path.join("routing.tar"))?;
     manifest["files"]["features.sqlite"] = serde_json::json!({
         "size_bytes": before.len(), "sha256":format!("{:x}",Sha256::digest(&before))
     });
@@ -280,13 +308,20 @@ fn validate_requires_either_a_region_or_three_paths() -> Result<()> {
 }
 
 #[test]
-#[ignore = "requires Tilemaker; set TILEMAKER or install it on PATH"]
+#[ignore = "requires Tilemaker, Valhalla 3.9.3 and VALHALLA_CACHE"]
 fn published_region_is_portable_and_detects_changes() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let output = dir.path().join("region");
     let result = build(&output)
         .args(["--max-zoom", "16", "--tilemaker"])
         .arg(std::env::var_os("TILEMAKER").unwrap_or_else(|| "tilemaker".into()))
+        .arg("--valhalla")
+        .arg(
+            std::env::var_os("VALHALLA_BUILD_TILES")
+                .unwrap_or_else(|| "valhalla_build_tiles".into()),
+        )
+        .arg("--cache-dir")
+        .arg(std::env::var_os("VALHALLA_CACHE").unwrap_or_else(|| ".rowan-cache".into()))
         .output()?;
     assert!(
         result.status.success(),
@@ -295,13 +330,28 @@ fn published_region_is_portable_and_detects_changes() -> Result<()> {
     );
     let moved = dir.path().join("moved region");
     fs::rename(output, &moved)?;
-    assert_eq!(fs::read_dir(&moved)?.count(), 4);
+    assert_eq!(fs::read_dir(&moved)?.count(), 5);
     validate(&moved, None)?;
     let path = moved.join("manifest.json");
     let original = fs::read(&path)?;
     let mut manifest: Value = serde_json::from_slice(&original)?;
     assert_eq!(manifest["region_id"], "basemap");
-    assert_eq!(manifest["format_version"], 1);
+    assert_eq!(manifest["format_version"], 2);
+    let graph = moved.join("routing.tar");
+    let bytes = fs::read(&graph)?;
+    assert!(bytes.starts_with(b"index.bin\0"));
+    fs::remove_file(&graph)?;
+    validate(&moved, Some("routing.tar"))?;
+    let mut broken = bytes.clone();
+    broken[512] ^= 1;
+    fs::write(&graph, &broken)?;
+    validate(&moved, Some("SHA-256 mismatch for routing.tar"))?;
+    use sha2::{Digest, Sha256};
+    manifest["files"]["routing.tar"]["sha256"] = format!("{:x}", Sha256::digest(&broken)).into();
+    fs::write(&path, serde_json::to_vec(&manifest)?)?;
+    validate(&moved, Some("index.bin"))?;
+    fs::write(graph, bytes)?;
+    fs::write(&path, &original)?;
     assert_eq!(
         manifest["bounds"],
         serde_json::json!([30.318, 59.928, 30.324, 59.932])

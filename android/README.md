@@ -26,7 +26,7 @@ python3 scripts/install_region.py data/ru-saint-petersburg
 
 Pass `--serial emulator-5554` or set `ANDROID_SERIAL` to select a device. The script uses `adb run-as`, so it requires a debuggable app. The host runs `map-compiler validate --region` through Cargo. Installing a prebuilt region does not require Tilemaker.
 
-To update the map, run the same script with the new directory. It verifies the transferred files against the manifest before switching the active region and restarting the app. Keep the device connected until the app confirms that MapLibre loaded the map. The previous region is retained until then, so allow space for both copies during an update. The camera is saved by region ID. Clearing app data or uninstalling the app removes the region.
+To update the map, run the same script with the new directory. New regions include the road graph in the same install as the map and search catalog. The script verifies all transferred files against the manifest before switching the active region and restarting the app. Keep the device connected until the app confirms that MapLibre loaded the map. The previous region is retained until then, so allow space for both copies during an update. The camera is saved by region ID. Clearing app data or uninstalling the app removes the region.
 
 The app opens `rowan-region` on an IO worker and closes its read-only catalog when the activity is destroyed. MapLibre reads the PMTiles files directly. To run the binding tests against the installed region on one device:
 

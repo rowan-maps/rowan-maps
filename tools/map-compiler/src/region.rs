@@ -1,10 +1,10 @@
-use crate::{BaseOptions, Files, places, sqlite, validate};
+use crate::{BaseOptions, Files, places, routing, sqlite, validate};
 use anyhow::{Context, Result, ensure};
 use rowan_region::{
     Region,
     format::{
         ARTIFACTS, Artifact, BASEMAP, FEATURES, FORMAT_VERSION, MANIFEST, Manifest, PLACES,
-        catalog_ids, catalog_versions,
+        ROUTING, catalog_ids, catalog_versions,
     },
 };
 use rusqlite::{Connection, OpenFlags};
@@ -15,7 +15,13 @@ use std::{
     path::Path,
 };
 
-pub fn build(files: &Files, base: &BaseOptions, max_zoom: u8, region: &str) -> Result<()> {
+pub fn build(
+    files: &Files,
+    base: &BaseOptions,
+    valhalla: &Path,
+    max_zoom: u8,
+    region: &str,
+) -> Result<()> {
     let output = &files.output;
     ensure!(
         !output.try_exists()? && !output.is_symlink(),
@@ -33,9 +39,16 @@ pub fn build(files: &Files, base: &BaseOptions, max_zoom: u8, region: &str) -> R
     sqlite::write(&files.input, &features, region)?;
     places::write(&features, &staged.join(PLACES), max_zoom)?;
     validate_files(&staged)?;
+    routing::build(
+        &files.input,
+        valhalla,
+        &base.cache.directory(output),
+        &staged.join(ROUTING),
+    )?;
     let manifest = manifest(&staged)?;
+    routing::validate(&staged.join(ROUTING), manifest.bounds)?;
     fs::write(staged.join(MANIFEST), serde_json::to_vec_pretty(&manifest)?)?;
-    for name in [BASEMAP, PLACES, FEATURES, MANIFEST] {
+    for name in ARTIFACTS.into_iter().chain([MANIFEST]) {
         File::options()
             .write(true)
             .open(staged.join(name))?
@@ -117,11 +130,14 @@ fn manifest(dir: &Path) -> Result<Manifest> {
 
 pub fn check(dir: &Path) -> Result<()> {
     let region = Region::open(dir)?;
-    for name in ARTIFACTS {
+    for (name, expected) in &region.manifest().files {
         ensure!(
-            region.manifest().files[name] == fingerprint(&dir.join(name))?,
+            *expected == fingerprint(&dir.join(name))?,
             "size or SHA-256 mismatch for {name}"
         );
+    }
+    if region.manifest().files.contains_key(ROUTING) {
+        routing::validate(&dir.join(ROUTING), region.manifest().bounds)?;
     }
     drop(region);
     validate_files(dir)

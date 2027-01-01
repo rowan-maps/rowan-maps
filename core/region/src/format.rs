@@ -18,9 +18,10 @@ use std::{
 pub const BASEMAP: &str = "basemap.pmtiles";
 pub const PLACES: &str = "places.pmtiles";
 pub const FEATURES: &str = "features.sqlite";
+pub const ROUTING: &str = "routing.tar";
 pub const MANIFEST: &str = "manifest.json";
-pub const FORMAT_VERSION: u32 = 1;
-pub const ARTIFACTS: [&str; 3] = [BASEMAP, PLACES, FEATURES];
+pub const FORMAT_VERSION: u32 = 2;
+pub const ARTIFACTS: [&str; 4] = [BASEMAP, PLACES, FEATURES, ROUTING];
 
 #[derive(Debug, Deserialize, Serialize)]
 pub struct Manifest {
@@ -53,7 +54,7 @@ impl Manifest {
         let manifest: Self =
             serde_json::from_slice(&fs::read(path)?).context("invalid manifest.json")?;
         ensure!(
-            manifest.format_version == FORMAT_VERSION,
+            matches!(manifest.format_version, 1 | FORMAT_VERSION),
             "unsupported manifest format_version"
         );
         ensure!(
@@ -70,10 +71,15 @@ impl Manifest {
                 && north <= 90.,
             "invalid manifest bounds"
         );
-        ensure!(
-            manifest.files.len() == ARTIFACTS.len(),
-            "unexpected files in manifest"
-        );
+        let expected: &[&str] = if manifest.format_version == 1 {
+            ensure!(
+                !dir.join(ROUTING).try_exists()?,
+                "unexpected routing.tar in v1 region"
+            );
+            &[BASEMAP, PLACES, FEATURES]
+        } else {
+            &ARTIFACTS
+        };
         // The manifest covers a standalone catalog, not pending SQLite changes.
         for suffix in ["-wal", "-shm", "-journal"] {
             let name = format!("{FEATURES}{suffix}");
@@ -82,7 +88,7 @@ impl Manifest {
                 "unexpected SQLite sidecar {name}"
             );
         }
-        for name in ARTIFACTS {
+        for &name in expected {
             let entry = manifest
                 .files
                 .get(name)
@@ -105,6 +111,10 @@ impl Manifest {
                 "invalid SHA-256 for {name}"
             );
         }
+        ensure!(
+            manifest.files.len() == expected.len(),
+            "unexpected files in manifest"
+        );
         Ok(manifest)
     }
 }
