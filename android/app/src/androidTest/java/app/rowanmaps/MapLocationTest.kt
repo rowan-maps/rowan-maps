@@ -6,6 +6,31 @@ import org.junit.Test
 
 class MapLocationTest {
     @Test
+    fun compassVisibilityUsesMapRotationAcrossNorth() {
+        for (bearing in listOf(0f, 0.3f, -0.3f, 359.9f, 360f)) assertFalse(showCompass(bearing))
+        for (bearing in listOf(45f, -90f, 180f, 355f)) assertTrue(showCompass(bearing))
+    }
+
+    @Test
+    fun compassSuppressesJitterAcrossNorthAndCorrectsMagneticHeading() {
+        val filter = HeadingFilter()
+        assertEquals(359f, filter.update(-11f, 10f))
+        assertNull(filter.update(-9.8f, 10f))
+        assertEquals(2f, filter.update(352f, 10f))
+        assertNull(filter.update(Float.NaN, 10f))
+        assertEquals(270f, filter.update(-100f, 10f))
+    }
+
+    @Test
+    fun headingModeRequiresFollowingAndExpiresAfterOneDay() {
+        val paused = 100_000_000L
+        assertTrue(resumeHeading(true, true, paused, paused + 1000))
+        assertFalse(resumeHeading(false, true, paused, paused + 1000))
+        assertFalse(resumeHeading(true, false, paused, paused + 1000))
+        assertFalse(resumeHeading(true, true, paused, paused + 86_400_001))
+    }
+
+    @Test
     fun resumeRespectsManualBrowsingForOneDay() {
         val day = 86_400_000L
         val paused = 100_000_000L

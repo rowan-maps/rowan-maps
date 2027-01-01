@@ -5,6 +5,7 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -19,11 +20,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -77,6 +85,7 @@ internal fun MapControls(
                 onLocate = onLocate,
                 locating = location?.waiting == true,
                 following = location?.following == true,
+                headingUp = location?.headingUp == true,
             )
         }
         Surface(
@@ -125,6 +134,7 @@ internal fun CameraControls(
     onLocate: (() -> Unit)? = null,
     locating: Boolean = false,
     following: Boolean = false,
+    headingUp: Boolean = false,
     beforeZoomOut: () -> Unit = {},
 ) {
     var bearing by remember(map) { mutableFloatStateOf(map.cameraPosition.bearing.toFloat()) }
@@ -149,27 +159,24 @@ internal fun CameraControls(
         map.addOnCameraMoveListener(listener)
         onDispose { map.removeOnCameraMoveListener(listener) }
     }
+    val rotated = showCompass(bearing)
+    val inset = Modifier.padding(end = 2.dp)
     Column(
-        modifier, horizontalAlignment = Alignment.CenterHorizontally,
+        modifier, horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 16.dp),
     ) {
-        val rotated = bearing in 1f..359f
-        if (rotated) {
-            Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
-                Control("На север", Glyph.North, accent, angle = -bearing) {
-                    // Unlike resetNorth(), a camera update also notifies the
-                    // listeners that refresh controls and persist the bearing.
-                    map.easeCamera(CameraUpdateFactory.bearingTo(0.0), 250)
-                }
+        if (rotated && onLocate == null) {
+            CompassButton(bearing, surface) {
+                map.easeCamera(CameraUpdateFactory.bearingTo(0.0), 250)
             }
         }
-        if (onLayers != null && (!compact || !rotated)) {
-            Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
+        if (onLayers != null) {
+            Surface(inset, shape = CircleShape, color = surface, shadowElevation = 4.dp) {
                 Control("Слои карты", Glyph.Layers, ink, onClick = onLayers)
             }
         }
         if (showZoom) {
-            Surface(shape = RoundedCornerShape(24.dp), color = surface, shadowElevation = 4.dp) {
+            Surface(inset, shape = RoundedCornerShape(24.dp), color = surface, shadowElevation = 4.dp) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Control("Увеличить масштаб", Glyph.Plus, ink, enabled = zoomIn) {
                         zoomBy(1.0)
@@ -183,13 +190,90 @@ internal fun CameraControls(
             }
         }
         if (onLocate != null) {
-            Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
-                Box(contentAlignment = Alignment.Center) {
-                    Control("Моё положение", Glyph.Locate, if (following) Color(0xff2879f6) else accent,
-                        enabled = !locating, onClick = onLocate)
-                    if (locating) CircularProgressIndicator(Modifier.size(39.dp), color = accent, strokeWidth = 2.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (rotated) CompassButton(bearing, surface) {
+                    if (headingUp) onLocate()
+                    else map.easeCamera(CameraUpdateFactory.bearingTo(0.0), 250)
+                }
+                LocationButton(surface, accent, locating, following, headingUp, onLocate)
+            }
+        }
+    }
+}
+
+internal fun showCompass(bearing: Float) = bearing.mod(360f) in 1f..359f
+
+@Composable
+private fun CompassButton(bearing: Float, surface: Color, reset: () -> Unit) {
+    val dark = surface.luminance() < 0.3f
+    val needle = remember {
+        Path().apply {
+            moveTo(18.5f, 26f)
+            lineTo(25.1f, 11.3f)
+            quadraticTo(26f, 9.5f, 26.9f, 11.3f)
+            lineTo(33.5f, 26f)
+            close()
+        }
+    }
+    Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
+        Canvas(Modifier.size(52.dp).clickable(role = Role.Button, onClick = reset)
+            .semantics { contentDescription = "На север" }.rotate(-bearing)) {
+            scale(size.minDimension / 52f, pivot = Offset.Zero) {
+                val pivot = Offset(26f, 26f)
+                drawPath(needle, if (dark) Color(0xffff5443) else Color(0xffff4033))
+                rotate(180f, pivot) {
+                    drawPath(needle, if (dark) Color(0xffaab7ca) else Color(0xffc1c6cd))
+                }
+                drawCircle(surface, radius = 2.55f, center = pivot)
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationButton(
+    surface: Color, accent: Color, locating: Boolean, following: Boolean, headingUp: Boolean, onLocate: () -> Unit,
+) {
+    val dark = surface.luminance() < 0.3f
+    val blue = if (dark) Color(0xff61a2ff) else Color(0xff2675fa)
+    val neutral = if (dark) Color(0xffedf2fa) else Color(0xff454b55)
+    val cursor = remember {
+        Path().apply {
+            moveTo(24.1f, 12.5f)
+            quadraticTo(26f, 8.6f, 27.9f, 12.5f)
+            lineTo(38f, 36f)
+            quadraticTo(39.1f, 39.9f, 35.1f, 38.3f)
+            lineTo(26f, 34.1f)
+            lineTo(16.9f, 38.3f)
+            quadraticTo(12.9f, 39.9f, 14f, 36f)
+            close()
+        }
+    }
+    Surface(shape = CircleShape, color = surface, shadowElevation = 4.dp) {
+        Box(Modifier.size(52.dp).clickable(enabled = !locating, role = Role.Button, onClick = onLocate)
+            .semantics {
+                contentDescription = "Моё положение"
+                stateDescription = when {
+                    locating -> "Определяем положение"
+                    headingUp -> "По направлению устройства"
+                    following -> "Север сверху"
+                    else -> "Свободный обзор"
+                }
+            }, contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                scale(size.minDimension / 52f, pivot = Offset.Zero) {
+                    val pivot = Offset(26f, 26f)
+                    if (headingUp) {
+                        val guide = blue.copy(alpha = 0.39f)
+                        drawLine(guide, Offset(26f, 6f), Offset(26f, 11f), 2.4f, StrokeCap.Round)
+                        drawLine(guide, Offset(26f, 37f), Offset(26f, 46f), 2.4f, StrokeCap.Round)
+                        scale(0.83f, pivot) { drawPath(cursor, blue) }
+                    } else {
+                        rotate(45f, pivot) { drawPath(cursor, if (following) blue else neutral) }
+                    }
                 }
             }
+            if (locating) CircularProgressIndicator(Modifier.size(39.dp), color = accent, strokeWidth = 2.dp)
         }
     }
 }
@@ -197,16 +281,14 @@ internal fun CameraControls(
 @Composable
 private fun Control(
     label: String, icon: Glyph, color: Color, enabled: Boolean = true,
-    angle: Float = 0f, onClick: () -> Unit,
+    onClick: () -> Unit,
 ) {
-    val locate = icon == Glyph.Locate
     Box(
-        Modifier.size(if (locate) 52.dp else 48.dp).clip(CircleShape)
+        Modifier.size(48.dp).clip(CircleShape)
             .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { contentDescription = label },
         contentAlignment = Alignment.Center,
     ) {
-        CardIcon(icon, if (enabled) color else color.copy(alpha = 0.32f),
-            Modifier.size(if (locate) 25.dp else 23.dp).rotate(angle), filled = locate)
+        CardIcon(icon, if (enabled) color else color.copy(alpha = 0.32f), Modifier.size(23.dp))
     }
 }

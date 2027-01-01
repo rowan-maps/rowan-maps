@@ -1,0 +1,12 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="112dp" android:height="112dp"
+    android:viewportWidth="112" android:viewportHeight="112">
+    <path android:pathData="M56,56 L23,12 A55,55 0,0 1,89,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient android:type="radial" android:centerX="56" android:centerY="56"
+                android:gradientRadius="55" android:startColor="#c52879f6"
+                android:centerColor="#752879f6" android:endColor="#002879f6" />
+        </aapt:attr>
+    </path>
+</vector>
