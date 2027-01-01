@@ -82,7 +82,7 @@ class MainActivity : ComponentActivity() {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
                 selection?.let { SelectionOverlay(it) }
                 if (selection?.selected == null) {
-                    Personalization(Modifier.align(Alignment.TopEnd), theme == "dark")
+                    MapControls(selection?.map, theme == "dark")
                 }
                 message?.let {
                     BasicText(
@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
                         style = TextStyle(color = Color.Black, fontSize = 16.sp),
                     )
                 }
-                if (selection?.selected == null || selection?.showingList == true) {
+                if (selection?.showingList == true) {
                     MapCredit(Modifier.align(Alignment.BottomStart).navigationBarsPadding())
                 }
             }
@@ -104,6 +104,7 @@ class MainActivity : ComponentActivity() {
             isLogoEnabled = false
             isAttributionEnabled = false
             isCompassEnabled = false
+            isQuickZoomGesturesEnabled = true
             isTiltGesturesEnabled = false
         }
         map.setLatLngBoundsForCameraTarget(region.bounds)

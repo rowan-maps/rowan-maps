@@ -38,11 +38,15 @@ adb shell am instrument -w -e featureId 911878 -e category castle app.rowanmaps.
 
 The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. For another region, supply a packed `featureId` and optionally its expected primary `category` or `name`. Without a feature ID the lookup test is skipped.
 
+## Map controls
+
+Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. Settings at the right end of the bottom bar control zoom button visibility and personalization. Search, bookmarks, map layers and location are previews in this build.
+
 ## Selecting objects
 
 Tap a marker, label or visible geometry to open a card. It initially uses up to 55% of the screen. Swipe up to expand it and scroll through the details. Long-press the map or the selected pin to list overlapping objects, such as a café and its building. Tap a row to open the corresponding card; Back returns to the list. Tap the close button to clear the selection.
 
-Cards show the available OSM information, including a collapsible section with original tags. Bookmarks are stored locally by packed feature ID in app preferences, separately from region files. Calling, email, web links and sharing use Android's system handlers.
+Cards show the available OSM information, including a collapsible section with original tags. Bookmarks are stored locally by packed feature ID in `user.sqlite`, separately from region files. Calling, email, web links and sharing use Android's system handlers.
 
 Opening hours use the object's `timezone` when present, otherwise an offline estimate from its coordinates. Near time zone boundaries the estimate can be imprecise. When the time zone or schedule cannot be resolved, including holiday and solar-time rules, the card displays the source expression without a live status. Time zone data: [μTZ](https://github.com/docwilco/utz), derived from [timezone-boundary-builder](https://github.com/evansiroky/timezone-boundary-builder) (© OpenStreetMap contributors, ODbL) and simplified using [GHS-POP R2023A](https://human-settlement.emergency.copernicus.eu/ghs_pop2023.php) (European Commission JRC, CC BY 4.0).
 
