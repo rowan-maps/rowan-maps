@@ -78,7 +78,7 @@ internal class Selection(
 internal class MapSelection(
     val map: MapLibreMap,
     private val style: Style,
-    private val region: Region,
+    val region: Region,
     private val scope: CoroutineScope,
     val dark: Boolean,
     private val density: Float,
