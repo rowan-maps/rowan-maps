@@ -7,6 +7,18 @@ import org.junit.Test
 
 class SearchTest {
     @Test
+    fun zoomOutExpandsAroundTheCameraRatherThanTheSheet() {
+        // The map is 400 × 900, with 300 pixels covered by the sheet.
+        val view = SearchViewport(400, 900, 30, 600)
+        val corners = view.corners(2f)
+        assertEquals(-200f, corners.minOf { it.x })
+        assertEquals(600f, corners.maxOf { it.x })
+        assertEquals(-390f, corners.minOf { it.y })
+        assertEquals(750f, corners.maxOf { it.y })
+        assertEquals(600f, view.corners(1f).maxOf { it.y })
+    }
+
+    @Test
     fun nearbyMarkersYieldToHigherRankedPlacesAtTheCurrentZoom() {
         val points = doubleArrayOf(100.0, 100.0, 120.0, 102.0, 149.0, 100.0, 149.0, 100.0)
         assertArrayEquals(booleanArrayOf(true, false, true, false), markerIcons(points, 1f))

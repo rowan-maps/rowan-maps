@@ -52,7 +52,9 @@ Tap the bottom search bar to open full-screen search. Choose a category, swipe t
 
 The editor lists up to 30 matches. Map searches reserve space for those ranked results and supplement them with relevant places across the visible area. The budget depends on screen size and is capped at 200. Large icons yield to small dots when they would overlap.
 
-Drag the results sheet to collapse it, see a preview or scroll through the expanded list. Select a marker or a row to open its card; Back restores the previous camera and list position. Tap the query to edit it or the × button to leave results. Zooming automatically refreshes results once the camera settles. After panning, tap “Искать здесь” to search the area above the sheet. Existing results remain visible during refresh.
+Drag the results sheet to collapse it, see a preview or scroll through the expanded list. Tap a marker or its label to open a card without moving the map. Selecting a list row centers the place. The card's back arrow and system Back restore the previous search and list position. Close the card with × or swipe it away to leave search at the current map position. Tap the query to edit it or × on the results sheet to leave results.
+
+Panning and zooming automatically refresh the results above the sheet. A buffer of nearby points covers the next zoom-out step while the camera moves. Only the current search area contributes to the list.
 
 History keeps the latest 100 confirmed queries and selected places on this device. Each region shows its own entries; selecting a previous query runs it again at the current map center. Remove an entry with its × button. Settings → Search and personalization lets you pause recording or clear history across all regions without changing bookmarks or familiarity scores.
 

@@ -55,6 +55,8 @@ internal fun ObjectCard(
     item: Selection,
     surface: Color,
     ink: Color,
+    searching: Boolean,
+    close: () -> Unit,
     onPeek: (Int) -> Unit,
 ) {
     val state = rememberStandardBottomSheetState(skipHiddenState = false)
@@ -62,6 +64,11 @@ internal fun ObjectCard(
     val accent = if (picker.dark) Color(0xffff9574) else Color(0xffcf4025)
     val schedule = rememberSchedule(item.feature.card)
     val scroll = rememberScrollState()
+    val backLabel = when {
+        picker.options.size > 1 -> "Назад к списку"
+        searching -> "Назад к поиску"
+        else -> null
+    }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val enabled by UserData.enabled.collectAsState()
     LaunchedEffect(item, lifecycle, enabled) {
@@ -71,7 +78,9 @@ internal fun ObjectCard(
         }
     }
     LaunchedEffect(state.currentValue) {
-        if (state.currentValue == SheetValue.Hidden) picker.back()
+        if (state.currentValue == SheetValue.Hidden) {
+            if (picker.options.size > 1) picker.back() else close()
+        }
         if (state.currentValue == SheetValue.PartiallyExpanded) scroll.scrollTo(0)
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
@@ -112,9 +121,9 @@ internal fun ObjectCard(
                         Box(Modifier.size(40.dp, 5.dp).background(ink.copy(alpha = 0.18f), CircleShape))
                     }
                     val sticky = limit > 460.dp && density.fontScale <= 1.4f
-                    if (sticky) CardHeader(picker, item, schedule, accent)
+                    if (sticky) CardHeader(picker, item, schedule, accent, backLabel, close)
                     Column(Modifier.verticalScroll(scroll).padding(bottom = 12.dp)) {
-                        if (!sticky) CardHeader(picker, item, schedule, accent)
+                        if (!sticky) CardHeader(picker, item, schedule, accent, backLabel, close)
                         CardContent(item, schedule, accent, expand)
                     }
                 }
@@ -133,13 +142,16 @@ internal fun ObjectCard(
 }
 
 @Composable
-private fun CardHeader(picker: MapSelection, item: Selection, schedule: Schedule?, accent: Color) {
+private fun CardHeader(
+    picker: MapSelection, item: Selection, schedule: Schedule?, accent: Color,
+    backLabel: String?, close: () -> Unit,
+) {
     val ink = LocalContentColor.current
     val bookmarks by UserData.bookmarks.collectAsState()
     val id = item.feature.featureId
     val saved = bookmarks?.contains(id) == true
-    Row(Modifier.fillMaxWidth().padding(start = if (picker.options.size > 1) 6.dp else 20.dp, end = 12.dp, bottom = 10.dp)) {
-        if (picker.options.size > 1) CardButton("Назад к списку", Glyph.Back, ink, picker::back)
+    Row(Modifier.fillMaxWidth().padding(start = if (backLabel != null) 6.dp else 20.dp, end = 12.dp, bottom = 10.dp)) {
+        if (backLabel != null) CardButton(backLabel, Glyph.Back, ink, picker::back)
         Column(Modifier.weight(1f).padding(top = 4.dp)) {
             BasicText(item.title, maxLines = 3, overflow = TextOverflow.Ellipsis,
                 style = TextStyle(ink, 24.sp, FontWeight.Bold, letterSpacing = (-0.5).sp))
@@ -157,7 +169,7 @@ private fun CardHeader(picker: MapSelection, item: Selection, schedule: Schedule
         }
         CardButton(if (saved) "Удалить из закладок" else "Сохранить", Glyph.Bookmark,
             if (saved) accent else ink, onClick = { UserData.toggleBookmark(id) }, filled = saved)
-        CardButton("Закрыть", Glyph.Close, ink, picker::clear)
+        CardButton("Закрыть", Glyph.Close, ink, close)
     }
 }
 

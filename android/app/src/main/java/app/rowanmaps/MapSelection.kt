@@ -73,6 +73,7 @@ internal class Selection(
     val color: Int,
     val icon: Bitmap?,
     val centerAboveCard: Boolean = false,
+    val keepCamera: Boolean = false,
 ) {
     val anchor = feature.place?.position?.takeIf { hit.source == "places" }?.let {
         LatLng(it.latE7 / 1e7, it.lonE7 / 1e7)
@@ -130,7 +131,7 @@ internal class MapSelection(
         val id = searchMarkers.hit(location) ?: return true
         request = scope.launch {
             try {
-                region.lookup(id)?.let(::openPlace)
+                region.lookup(id)?.let { openPlace(it, fromMarker = true) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -213,14 +214,14 @@ internal class MapSelection(
         return markerIcons[name] ?: style.getImage(name)?.also { markerIcons[name] = it }
     }
 
-    private fun selectionFor(hit: Hit, feature: FeatureInfo, centerAboveCard: Boolean = false): Selection {
+    private fun selectionFor(hit: Hit, feature: FeatureInfo, centerAboveCard: Boolean = false, keepCamera: Boolean = false): Selection {
         val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.shape == Shape.POINT }
         val marker = category?.let(region.markers::optJSONObject)
         val color = marker?.getString(if (dark) "dark" else "light") ?: accent
-        return Selection(hit, feature, color.toColorInt(), category?.let(::markerIcon), centerAboveCard)
+        return Selection(hit, feature, color.toColorInt(), category?.let(::markerIcon), centerAboveCard, keepCamera)
     }
 
-    fun openPlace(feature: FeatureInfo) {
+    fun openPlace(feature: FeatureInfo, fromMarker: Boolean = false) {
         val place = feature.place ?: return
         val position = place.position
         val point = LatLng(position.latE7 / 1e7, position.lonE7 / 1e7)
@@ -234,11 +235,13 @@ internal class MapSelection(
         }
         clear()
         UserData.rememberPlace(region.id, feature.featureId)
-        map.cancelTransitions()
-        returnCamera = map.cameraPosition
-        val zoom = if (building) 16.0 else maxOf(16.0, map.cameraPosition.zoom)
-        map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
-        show(selectionFor(hit, feature, centerAboveCard = building))
+        if (!fromMarker) {
+            map.cancelTransitions()
+            returnCamera = map.cameraPosition
+            val zoom = if (building) 16.0 else maxOf(16.0, map.cameraPosition.zoom)
+            map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
+        }
+        show(selectionFor(hit, feature, centerAboveCard = building, keepCamera = fromMarker))
     }
 
     fun select(option: Selection) {
@@ -250,7 +253,15 @@ internal class MapSelection(
 
     fun back() {
         request?.cancel()
-        if (!showingList && options.size > 1) showingList = true else clear()
+        if (!showingList && options.size > 1) {
+            showingList = true
+        } else {
+            // Only Back retraces a list selection. Closing a card keeps
+            // the current map position, including any manual adjustments.
+            val previous = returnCamera
+            clear()
+            previous?.let { map.moveCamera(CameraUpdateFactory.newCameraPosition(it)) }
+        }
     }
 
     private fun show(option: Selection) {
@@ -265,7 +276,6 @@ internal class MapSelection(
         showingList = false
         resetStyle()
         selected = null
-        returnCamera?.let { map.moveCamera(CameraUpdateFactory.newCameraPosition(it)) }
         returnCamera = null
     }
 

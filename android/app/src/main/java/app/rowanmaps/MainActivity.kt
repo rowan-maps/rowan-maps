@@ -103,7 +103,12 @@ class MainActivity : ComponentActivity() {
             }
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-                picker?.let { SelectionOverlay(it) }
+                picker?.let {
+                    SelectionOverlay(it, searching) {
+                        it.clear()
+                        searching = false
+                    }
+                }
                 // A restored search can precede MapLibre's sprite atlas after
                 // rotation. Wait for the map before caching category icons.
                 if (searching && picker != null && mapLoaded) {

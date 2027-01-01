@@ -5,7 +5,6 @@ import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
@@ -18,12 +17,13 @@ import androidx.compose.ui.unit.dp
 import app.rowanmaps.core.SearchArea
 import app.rowanmaps.core.SearchResult
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.maps.MapLibreMap
+import kotlin.math.abs
+import kotlin.math.pow
 
 @Composable
 internal fun SearchFlow(picker: MapSelection, close: () -> Unit) {
@@ -63,9 +63,9 @@ private fun MapResults(
     val initialCenter = rememberSaveable { origin }
     // Keep the last complete list and markers visible while refreshing.
     var rows by remember { mutableStateOf<List<SearchResult>?>(null) }
+    var markers by remember { mutableStateOf<MarkerWindow?>(null) }
     var displayedBounds by remember { mutableStateOf<LatLngBounds?>(null) }
     var failed by remember(bounds) { mutableStateOf(false) }
-    var moved by rememberSaveable { mutableStateOf(false) }
     // Refit on a new map view (notably rotation), unless the user chose an area.
     var reference by remember(map) { mutableStateOf<CameraPosition?>(null) }
     var level by rememberSaveable { mutableIntStateOf(1) }
@@ -100,18 +100,14 @@ private fun MapResults(
         DisposableEffect(picker) {
             onDispose { picker.hideSearchMarkers() }
         }
-        // Even if all IDs stay the same, their spacing may have changed.
-        LaunchedEffect(rows, displayedBounds) {
-            rows?.let { picker.searchMarkers.show(it) }
-        }
         var moving by remember { mutableStateOf(false) }
+        LaunchedEffect(markers, displayedBounds) {
+            markers?.let { picker.searchMarkers.show(it) }
+        }
         LaunchedEffect(bounds, imeVisible, width, height, moving) {
             if (imeVisible || moving || (rows != null && bounds == displayedBounds)) return@LaunchedEffect
             try {
                 val area = bounds
-                // Coalesce rapid button taps and wait out the end of pinch
-                // gestures. A new camera move cancels the pending work.
-                if (area != null && rows != null) delay(100)
                 val center = (area?.center ?: initialCenter).coordinates()
                 val user = UserData.current()
                 val leaders = if (area == null) {
@@ -121,22 +117,35 @@ private fun MapResults(
                 val mapBottom = height - bottom - sheet
                 // A broad query should not zoom into a dense cluster when
                 // the leading places already fit on the user's map.
-                if (!moved && area == null && leaders.isNotEmpty()) {
+                if (area == null && leaders.isNotEmpty()) {
                     val alreadyVisible = leaders.size == SEARCH_RESULT_LIMIT && leaders.all {
                         val point = map.projection.toScreenLocation(it.position.latLng())
                         point.x in 0f..width.toFloat() && point.y in top.toFloat()..mapBottom.toFloat()
                     }
                     if (!alreadyVisible) map.fitResults(leaders, margin, top, sheet + bottom, width, height)
                 }
-                reference = map.cameraPosition
-                val updated = if (area == null && leaders.size < SEARCH_RESULT_LIMIT) leaders else {
-                    val box = area ?: map.boundsAboveSheet(width, top, mapBottom)
-                    val grid = box.searchArea(width, mapBottom - top, density.density)
+                val camera = map.cameraPosition
+                reference = camera
+                val viewport = SearchViewport(width, height, top, mapBottom)
+                val box = area ?: viewport.bounds(map)
+                suspend fun searchBox(target: LatLngBounds): List<SearchResult> {
+                    val grid = target.searchArea(width, mapBottom - top, density.density)
                     val budget = SEARCH_RESULT_LIMIT + grid.columns.toInt() * grid.rows.toInt()
-                    picker.region.search(query, center, budget, user, grid)
+                    val pivot = if (target == box) center else target.center.coordinates()
+                    return picker.region.search(query, pivot, budget, user, grid)
                 }
+                val allFound = area == null && leaders.size < SEARCH_RESULT_LIMIT
+                val updated = if (allFound) leaders else searchBox(box)
+                // Include an offscreen ring in the same source. The renderer
+                // reveals these points during a pan or one full zoom-out step,
+                // before the next idle event. Only visible hits enter the list.
+                val step = (camera.zoom - map.minZoomLevel).coerceIn(0.0, 1.0)
+                val scale = 2.0.pow(step).toFloat()
+                val next = if (allFound || step == 0.0) updated else searchBox(viewport.bounds(map, scale))
+                val surrounding = next.filterNot { box.contains(it.position.latLng()) }
                 if (rows != null) list.requestScrollToItem(0)
                 rows = updated
+                markers = MarkerWindow(updated + surrounding, next, scale, camera)
                 displayedBounds = area
                 failed = false
             } catch (cancelled: CancellationException) {
@@ -158,16 +167,15 @@ private fun MapResults(
                 if (picker.selected != null) return@OnCameraIdleListener
                 val origin = reference ?: return@OnCameraIdleListener
                 val current = map.cameraPosition
-                if (kotlin.math.abs(current.zoom - origin.zoom) > 0.01) {
-                    bounds = map.boundsAboveSheet(width, top, visibleBottom)
-                    reference = current
-                    moved = false
-                    return@OnCameraIdleListener
-                }
                 val point = origin.target?.let(map.projection::toScreenLocation) ?: return@OnCameraIdleListener
                 val target = current.target?.let(map.projection::toScreenLocation) ?: return@OnCameraIdleListener
-                moved = kotlin.math.abs(current.bearing - origin.bearing) > 2.0 ||
-                    kotlin.math.hypot(point.x - target.x, point.y - target.y) > margin
+                if (abs(current.zoom - origin.zoom) > 0.001 ||
+                    abs(current.bearing - origin.bearing) > 0.1 ||
+                    abs(point.x - target.x) > 1f || abs(point.y - target.y) > 1f
+                ) {
+                    bounds = SearchViewport(width, height, top, visibleBottom).bounds(map)
+                    reference = current
+                }
             }
             map.addOnCameraMoveStartedListener(started)
             map.addOnCameraIdleListener(listener)
@@ -179,22 +187,6 @@ private fun MapResults(
                 map.removeOnCameraIdleListener(listener)
             }
         }
-        if (level != 2 && moved) {
-            Button(
-                onClick = {
-                    bounds = map.boundsAboveSheet(width, top, height - panel)
-                    moved = false
-                    reference = map.cameraPosition
-                },
-                modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = surface, contentColor = ink),
-                elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
-            ) {
-                CardIcon(Glyph.Search, accent, Modifier.size(19.dp))
-                Spacer(Modifier.width(8.dp))
-                Text("Искать здесь")
-            }
-        }
         ResultSheet(
             picker, query, rows, failed, list, surface, ink, accent, stops, level,
             onLevel = { level = it }, edit = edit, close = close,
@@ -202,17 +194,27 @@ private fun MapResults(
             if (height - sheetHeight - bottom - top > margin * 5) {
                 CameraControls(map, showZoom, true, surface, ink, accent,
                     Modifier.align(Alignment.BottomEnd).navigationBarsPadding()
-                        .padding(end = 14.dp, bottom = with(density) { sheetHeight.toDp() } + 12.dp))
+                        .padding(end = 14.dp, bottom = with(density) { sheetHeight.toDp() } + 12.dp),
+                    beforeZoomOut = picker.searchMarkers::zoomOut)
             }
         }
     }
 }
 
-private fun MapLibreMap.boundsAboveSheet(width: Int, top: Int, bottom: Int): LatLngBounds {
-    val corners = listOf(0f, width.toFloat()).flatMap { x ->
-        listOf(top.toFloat(), bottom.toFloat()).map { y -> projection.fromScreenLocation(PointF(x, y)) }
+internal class SearchViewport(
+    private val width: Int, private val height: Int, private val top: Int, private val bottom: Int,
+) {
+    // MapLibre zooms around the full view's center, not the visible portion.
+    fun corners(scale: Float): List<PointF> {
+        val cx = width / 2f
+        val cy = height / 2f
+        return listOf(cx - cx * scale, cx + cx * scale).flatMap { x ->
+            listOf(top, bottom).map { y -> PointF(x, cy + (y - cy) * scale) }
+        }
     }
-    return LatLngBounds.Builder().includes(corners).build()
+
+    fun bounds(map: MapLibreMap, scale: Float = 1f): LatLngBounds =
+        LatLngBounds.Builder().includes(corners(scale).map(map.projection::fromScreenLocation)).build()
 }
 
 // Keep the ordinary ranked list, then sample the rest of the viewport
