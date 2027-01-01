@@ -40,7 +40,11 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 ## Map controls
 
-Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. The bookmark list, map layers and location are previews in this build.
+Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. The bookmark list and map layers are previews in this build.
+
+Tap “Моё положение” to request foreground location access and center the map. A blue dot and accuracy circle show the device position. Approximate access is supported. Dragging the map stops following; the zoom buttons preserve it. Opening search or a card takes priority over an outstanding location request.
+
+With permission, Rowan resumes location updates when the app returns to the foreground. It restores the previous camera mode for up to 24 hours, then recenters when a fresh position is available inside the installed region. Positions outside the map leave the camera where it is. Updates stop when the activity pauses. The app does not record a location history or request background location or Internet access.
 
 Tap the settings button at the right end of the bottom bar to open the settings sheet. View the installed region and data date, toggle zoom buttons, manage personalization or open the source and licence links. Back returns to the list of sections. Swipe down to dismiss the sheet. Options marked “Скоро” are previews.
 
