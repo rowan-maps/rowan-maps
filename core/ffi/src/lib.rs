@@ -296,21 +296,31 @@ impl NativeRegion {
     /// Accept the packed ID from a places tile. Missing objects return null.
     pub fn lookup(&self, feature_id: i64) -> Result<Option<FeatureInfo>, RegionError> {
         let id = FeatureId::from_raw(feature_id).ok_or(RegionError::InvalidId)?;
-        let details = self
-            .reader
-            .lock()
-            .map_err(|_| RegionError::Lookup {
-                reason: "reader unavailable".into(),
-            })?
-            .lookup(id)
-            .map_err(|error| RegionError::Lookup {
-                reason: format!("{error:#}"),
-            })?;
+        let mut reader = self.reader.lock().map_err(|_| RegionError::Lookup {
+            reason: "reader unavailable".into(),
+        })?;
+        let details = reader.lookup(id).map_err(|error| RegionError::Lookup {
+            reason: format!("{error:#}"),
+        })?;
         let Some(details) = details else {
             return Ok(None);
         };
+        let building_address =
+            if details.place.is_some() && !details.feature.tags.contains_key("addr:street") {
+                reader
+                    .building_address(id)
+                    .map_err(|error| RegionError::Lookup {
+                        reason: format!("{error:#}"),
+                    })?
+            } else {
+                None
+            };
+        drop(reader);
         let source = id.osm();
         let mut card = describe(&details.feature.tags);
+        if card.address.is_none() {
+            card.building_address = building_address;
+        }
         if card.hours.is_some() && card.timezone.is_none() {
             card.timezone = details
                 .position

@@ -259,7 +259,8 @@ private fun SearchPlaceRow(
             listOfNotNull(label?.takeUnless { it == title }, address.locality, distance.takeIf { canComplete })
                 .joinToString("  ·  ").ifBlank { null }
         }
-        else listOfNotNull(kind.takeUnless { it == title }, place?.card?.address ?: place?.card?.city)
+        else listOfNotNull(kind.takeUnless { it == title }, place?.card?.address
+            ?: place?.card?.buildingAddress?.let { "Адрес: $it" } ?: place?.card?.city)
             .joinToString("  ·  ").ifBlank { null }
     SearchRow(title, subtitle, titleLines = if (address == null) 1 else 3, onClick = if (!available) null else ({
         picker.openPlace(place, row)

@@ -58,6 +58,85 @@ fn add(
 }
 
 #[test]
+fn street_search_uses_address_evidence_and_respects_bounds() -> Result<()> {
+    let mut db = fixture()?;
+    for (id, name, category, offset) in [
+        (4, "Distant", "cafe", 9000),
+        (8, "Near", "bakery", 10),
+        (12, "Кафе на Невском", "cafe", 5),
+        (16, "Other", "restaurant", 1),
+        (20, "Pills", "pharmacy", 20),
+        (24, "Market", "cafe", 40),
+    ] {
+        add(&db, id, name, category, CENTER.lon_e7 + offset, &[])?;
+    }
+    db.execute_batch("INSERT INTO extra_categories VALUES (8,1,'cafe')")?;
+    format::build_name_index(&db)?;
+    assert_eq!(
+        search(&mut db, "кафе near", CENTER, 1)?[0].feature_id.raw(),
+        8
+    );
+    db.execute_batch(include_str!(
+        "../../../../tools/map-compiler/src/sqlite/addresses.sql"
+    ))?;
+    db.execute_batch("INSERT INTO metadata VALUES ('place_address_version',1);
+        INSERT INTO streets VALUES (1,'Невский проспект'),(2,'Литейный проспект'),(3,'Садовая улица');
+        CREATE VIRTUAL TABLE street_fts USING fts5(key);
+        INSERT INTO street_fts(rowid,key) VALUES (1,'невский проспект'),(2,'литейный проспект'),(3,'садовая улица');
+        INSERT INTO features VALUES (33,1,2,NULL,NULL,1);
+        INSERT INTO addresses VALUES(1,'28',33,0,0,NULL,1),(1,'11/2',4,0,0,NULL,0);
+        INSERT INTO place_addresses VALUES(1,4,NULL),(1,8,33),(2,12,NULL),(1,16,NULL),(2,20,NULL),(3,24,NULL)")?;
+    let ids = |hits: Vec<SearchHit>| {
+        hits.into_iter()
+            .map(|h| h.feature_id.raw())
+            .collect::<Vec<_>>()
+    };
+    for q in [
+        "кафе на Невском",
+        "кофейня на невском проспекте",
+        "на невском кафе",
+        "cafe on Nevsky",
+        "kafe na nevskom",
+        "rfat yf ytdcrjv",
+    ] {
+        assert_eq!(ids(search(&mut db, q, CENTER, 30)?), [4, 8], "{q}");
+    }
+    assert_eq!(ids(search(&mut db, "кафе на невском 28", CENTER, 30)?), [8]);
+    assert_eq!(
+        ids(search(&mut db, "кафе на невском, 11/2", CENTER, 30)?),
+        [4]
+    );
+    assert!(search(&mut db, "кафе на невском 28а", CENTER, 30)?.is_empty());
+    assert_eq!(
+        ids(search(&mut db, "аптеки на литейном", CENTER, 30)?),
+        [20]
+    );
+    assert_eq!(ids(search(&mut db, "кафе на садовой", CENTER, 30)?), [24]);
+    assert_eq!(ids(search(&mut db, "кафе near", CENTER, 1)?), [8]);
+    let area = SearchBounds {
+        west: CENTER.lon_e7,
+        east: CENTER.lon_e7 + 100,
+        south: CENTER.lat_e7,
+        north: CENTER.lat_e7,
+        columns: 0,
+        rows: 0,
+    };
+    assert_eq!(
+        ids(super::search(
+            &mut db,
+            &mut None,
+            "кафе на невском",
+            CENTER,
+            1,
+            &SearchProfile::default(),
+            Some(area)
+        )?),
+        [8]
+    );
+    Ok(())
+}
+
+#[test]
 fn dense_viewport_keeps_leaders_and_covers_sparse_cells() -> Result<()> {
     let mut db = fixture()?;
     for i in 1..=90 {
@@ -571,7 +650,11 @@ fn category_words_remain_searchable_as_names() -> Result<()> {
     let mut ids = hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>();
     ids.sort_unstable();
     assert_eq!(ids, [4, 8, 12]);
-    assert!(literal(&db, "аптекам", CENTER, 10, &SearchProfile::default(), None)?.is_empty());
+    assert!(
+        literal(&db, "аптекам", CENTER, 10, &SearchProfile::default(), None)?
+            .0
+            .is_empty()
+    );
     assert!(search(&mut db, "аптекаммм", CENTER, 10)?.is_empty());
     Ok(())
 }

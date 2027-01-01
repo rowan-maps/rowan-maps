@@ -20,6 +20,7 @@ pub(crate) fn local_timezone(point: rowan_features::Position) -> Option<String> 
 #[derive(uniffi::Record)]
 pub struct CardInfo {
     pub address: Option<String>,
+    pub building_address: Option<String>,
     pub city: Option<String>,
     pub phones: Vec<String>,
     pub website: Option<String>,
@@ -119,6 +120,7 @@ pub(crate) fn describe(tags: &Tags) -> CardInfo {
     }
     CardInfo {
         address,
+        building_address: None,
         city: first("addr:city", "addr:town").map(String::from),
         phones: first("contact:phone", "phone")
             .into_iter()

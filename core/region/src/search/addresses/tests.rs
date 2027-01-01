@@ -72,6 +72,7 @@ fn fixture() -> Result<Region> {
         search_words: None,
         street_words: None,
         localities: None,
+        place_buildings: None,
     })
 }
 

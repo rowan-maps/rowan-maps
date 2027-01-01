@@ -69,13 +69,9 @@ pub(super) fn generate(
         add(
             query
                 .split_whitespace()
-                .map(|word| {
-                    if matches!(vocabulary, Vocabulary::Streets)
-                        && let Some(base) = word.strip_suffix("sky")
-                    {
-                        return format!("{}ский", transliterate(base));
-                    }
-                    transliterate(word)
+                .map(|word| match vocabulary {
+                    Vocabulary::Streets => transliterate_street(word),
+                    Vocabulary::Places => transliterate(word),
                 })
                 .collect::<Vec<_>>()
                 .join(" "),
@@ -152,6 +148,13 @@ fn swap_layout(query: &str) -> String {
                 .unwrap_or(c)
         })
         .collect()
+}
+
+pub(super) fn transliterate_street(word: &str) -> String {
+    if let Some(base) = word.strip_suffix("sky") {
+        return format!("{}ский", transliterate(base));
+    }
+    transliterate(word)
 }
 
 fn transliterate(mut word: &str) -> String {

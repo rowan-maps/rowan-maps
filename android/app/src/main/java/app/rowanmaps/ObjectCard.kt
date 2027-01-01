@@ -196,7 +196,8 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
         ?.takeIf { it.scheme in listOf("https", "http") && !it.host.isNullOrBlank() }
     val link = "https://www.openstreetmap.org/${feature.osmType.name.lowercase()}/${feature.osmId}"
     val coordinates = (feature.position ?: feature.place?.position)?.let { "${it.latE7 / 1e7}, ${it.lonE7 / 1e7}" }
-    val address = card.address?.let { listOfNotNull(it, card.city).joinToString(", ") }
+    val location = card.address ?: card.buildingAddress
+    val address = location?.let { listOfNotNull(it, card.city).joinToString(", ") }
     fun contact(intent: Intent) = context.open(intent) {
         UserData.record(feature.featureId, UserAction.CONTACT)
     }
@@ -228,13 +229,16 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
         Action("Поделиться", Glyph.Share, null, Modifier.weight(1f)) {
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, listOfNotNull(item.title, card.address, card.city, link).distinct().joinToString("\n"))
+                val sharedAddress = card.buildingAddress?.let { "Адрес: $it" } ?: card.address
+                putExtra(Intent.EXTRA_TEXT, listOfNotNull(item.title, sharedAddress, card.city, link).distinct().joinToString("\n"))
             }
             context.open(Intent.createChooser(share, null))
         }
     }
     Column(Modifier.padding(horizontal = 20.dp)) {
-        if (address != null && card.address != item.title) {
+        if (address != null && card.buildingAddress != null) {
+            Detail(Glyph.Pin, "Адрес", address, Glyph.Copy) { context.copy(address) }
+        } else if (address != null && card.address != item.title) {
             Detail(Glyph.Pin, card.address ?: address, card.city, Glyph.Copy) { context.copy(address) }
         } else {
             card.city?.let { Detail(Glyph.Pin, it) }

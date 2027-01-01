@@ -1,7 +1,7 @@
 use rowan_features::{house_key, search_words};
 use std::collections::HashSet;
 
-pub(super) struct Query<'a> {
+pub(in crate::search) struct Query<'a> {
     pub street: String,
     pub number: String,
     pub locality: Option<&'a str>,
@@ -103,7 +103,7 @@ pub(super) fn house_tier(prefix: &str, number: &str) -> Option<u8> {
     }
 }
 
-pub(super) fn parse<'a>(input: &'a str, cities: &HashSet<String>) -> Query<'a> {
+pub(in crate::search) fn parse<'a>(input: &'a str, cities: &HashSet<String>) -> Query<'a> {
     let mut text = input;
     let mut locality = None;
     for (i, _) in input.match_indices(' ') {
@@ -158,7 +158,7 @@ pub(super) fn parse<'a>(input: &'a str, cities: &HashSet<String>) -> Query<'a> {
     }
 }
 
-pub(super) fn terms(street: &str) -> Vec<&str> {
+pub(in crate::search) fn terms(street: &str) -> Vec<&str> {
     let mut terms: Vec<&str> = Vec::new();
     for word in search_words(street) {
         if matches!(word, "я" | "й" | "ая" | "ый" | "ое" | "е")
