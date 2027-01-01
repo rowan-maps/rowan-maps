@@ -36,6 +36,9 @@ pub struct Region {
     search_words: Option<fst::Set<Vec<u8>>>,
     street_words: Option<fst::Set<Vec<u8>>>,
     localities: Option<std::collections::HashSet<String>>,
+    // The on-disk links are ordered by street. Build the reverse lookup
+    // lazily for cards rather than scanning the region for each visible row.
+    place_buildings: Option<Vec<(i64, i64)>>,
 }
 
 #[derive(Debug)]
@@ -95,11 +98,51 @@ impl Region {
             search_words: None,
             street_words: None,
             localities: None,
+            place_buildings: None,
         })
     }
 
     pub fn manifest(&self) -> &Manifest {
         &self.manifest
+    }
+
+    /// An inferred address belongs to the enclosing building, not the
+    /// place's own OSM metadata. Legacy maps have no such links.
+    pub fn building_address(&mut self, place: FeatureId) -> Result<Option<String>> {
+        let links = match &self.place_buildings {
+            Some(links) => links,
+            None => {
+                let mut links = Vec::new();
+                if self.db.table_exists(None, c"place_addresses")? {
+                    let mut statement = self.db.prepare(
+                        "SELECT place_id,building_id FROM place_addresses
+                         WHERE building_id IS NOT NULL",
+                    )?;
+                    let mut rows = statement.query([])?;
+                    while let Some(row) = rows.next()? {
+                        links.push((row.get(0)?, row.get(1)?));
+                    }
+                    links.sort_unstable();
+                    links.shrink_to_fit();
+                }
+                self.place_buildings.insert(links)
+            }
+        };
+        let Ok(i) = links.binary_search_by_key(&place.raw(), |&(id, _)| id) else {
+            return Ok(None);
+        };
+        let building = FeatureId::from_raw(links[i].1).context("invalid address building ID")?;
+        let details = self.lookup(building)?.context("missing address building")?;
+        let tags = &details.feature.tags;
+        let street = tags
+            .get("addr:street")
+            .filter(|s| !s.trim().is_empty())
+            .or_else(|| tags.get("addr:place"))
+            .context("missing building street")?;
+        let number = tags
+            .get("addr:housenumber")
+            .context("missing building number")?;
+        Ok(Some(format!("{}, {}", street.trim(), number.trim())))
     }
 
     /// A missing ID returns `Ok(None)`. Broken rows and decoding errors are errors.

@@ -15,6 +15,7 @@ mod addresses;
 mod categories;
 mod corrections;
 mod ranking;
+mod streets;
 #[cfg(test)]
 mod tests;
 
@@ -84,11 +85,12 @@ impl Region {
     pub fn is_category_query(query: &str) -> bool {
         let normalized = search_key(query);
         categories::split(&search_words(&normalized).collect::<Vec<_>>())
-            .is_some_and(|(_, rest)| rest.is_empty())
+            .is_some_and(|(_, rest)| rest.is_empty() || streets::qualified(rest))
     }
 
     /// Search offline by name, category, or both. A complete category phrase
-    /// may precede or follow the name. The literal name is always searched too.
+    /// may precede or follow the name. A resolved street after на, по or on
+    /// restricts category results to that street instead of matching names.
     /// Spelling, keyboard layout and transliteration alternatives can fill
     /// the list but never displace the first literal result.
     /// Queries with fewer than two letters or digits return no results.
@@ -175,12 +177,13 @@ fn search(
     let branch_limit = limit.max(5);
     // Keep a ranked core plus a bounded spatial supplement for maps.
     let core_limit = branch_limit - bounds.map_or(0, |area| area.cells(branch_limit));
-    let original = literal(db, &query, center, branch_limit, profile, bounds)?;
+    let (original, constrained) = literal(db, &query, center, branch_limit, profile, bounds)?;
     let exact = original
         .first()
         .is_some_and(|(score, hit)| *score == CATEGORY_SCORE || hit.matched_key == query);
-    if !original.is_empty()
-        && (limit == 1 || length < 4 || (exact && original.len() >= core_limit.min(limit)))
+    if constrained
+        || !original.is_empty()
+            && (limit == 1 || length < 4 || (exact && original.len() >= core_limit.min(limit)))
     {
         return Ok(original
             .into_iter()
@@ -192,7 +195,7 @@ fn search(
     for (alternative, penalty) in
         corrections::generate(db, dictionary, &query, corrections::Vocabulary::Places)?
     {
-        let hits = literal(db, &alternative, center, branch_limit, profile, bounds)?;
+        let (hits, _) = literal(db, &alternative, center, branch_limit, profile, bounds)?;
         alternatives.push((penalty, hits));
     }
     Ok(ranking::merge(original, alternatives, exact, limit))
@@ -208,22 +211,27 @@ fn literal(
     limit: usize,
     profile: &SearchProfile,
     bounds: Option<SearchBounds>,
-) -> Result<Vec<Scored>> {
+) -> Result<(Vec<Scored>, bool)> {
     let terms = search_words(query).collect::<Vec<_>>();
     if terms.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), false));
     }
     let intent = categories::split(&terms);
-    let cells = bounds.map_or(0, |area| area.cells(limit));
-    let mut results = Results {
-        bounds,
-        coverage: vec![None; cells],
-        profile,
-        center,
-        limit: limit - cells,
-        best: BTreeMap::new(),
-        retained: HashMap::new(),
-    };
+    let mut results = Results::new(center, limit, profile, bounds);
+    // A recognized street qualifier is a constraint, even when the current
+    // viewport contains no matches. Do not fill it from unrelated names.
+    if let Some((categories, rest)) = intent
+        && streets::qualified(rest)
+        && streets::collect(
+            db,
+            &mut results,
+            query,
+            &serde_json::to_string(categories)?,
+            rest,
+        )?
+    {
+        return Ok((results.finish(), true));
+    }
     // Keep literal name matches even when the name contains a category word.
     let mut names = db.prepare_cached(
         "WITH wanted AS (SELECT value FROM json_each(?2))
@@ -242,7 +250,7 @@ fn literal(
         names.query(params![expression(&terms), rusqlite::types::Null])?,
         query,
         &terms,
-        false,
+        MatchKind::Name,
     )?;
     if let Some((categories, rest)) = intent {
         let wanted = serde_json::to_string(categories)?;
@@ -256,30 +264,20 @@ fn literal(
                  FROM extra_categories e JOIN places p ON p.id=e.place_id
                  WHERE e.category IN wanted",
             )?;
-            results.collect(nearby.query([wanted])?, query, rest, true)?;
+            results.collect(nearby.query([wanted])?, query, rest, MatchKind::Category)?;
         } else {
             results.collect(
-                names.query(params![expression(rest), wanted])?,
+                names.query(params![expression(rest), &wanted])?,
                 &rest.join(" "),
                 rest,
-                true,
+                MatchKind::Category,
             )?;
-        }
-    }
-    // Do not fill empty cells with weaker text matches (e.g. a museum
-    // mentioning coffee among cafés). A feature can win both selections.
-    if let Some((&(Reverse(cutoff), _, _), _)) = results.best.last_key_value() {
-        for (rank @ (Reverse(score), _, id), hit) in results.coverage.into_iter().flatten() {
-            if score >= cutoff && !results.retained.contains_key(&id) {
-                results.best.insert(rank, hit);
+            if !streets::qualified(rest) {
+                streets::collect(db, &mut results, query, &wanted, rest)?;
             }
         }
     }
-    Ok(results
-        .best
-        .into_iter()
-        .map(|((Reverse(score), _, _), hit)| (score, hit))
-        .collect())
+    Ok((results.finish(), false))
 }
 
 fn expression(terms: &[&str]) -> String {
@@ -303,13 +301,53 @@ struct Results<'a> {
     retained: HashMap<i64, Rank>,
 }
 
-impl Results<'_> {
+enum MatchKind {
+    Name,
+    Category,
+    Street,
+}
+
+impl<'a> Results<'a> {
+    fn new(
+        center: Position,
+        limit: usize,
+        profile: &'a SearchProfile,
+        bounds: Option<SearchBounds>,
+    ) -> Self {
+        let cells = bounds.map_or(0, |area| area.cells(limit));
+        Self {
+            bounds,
+            coverage: vec![None; cells],
+            profile,
+            center,
+            limit: limit - cells,
+            best: BTreeMap::new(),
+            retained: HashMap::new(),
+        }
+    }
+
+    fn finish(mut self) -> Vec<Scored> {
+        // Do not fill empty cells with weaker text matches (e.g. a museum
+        // mentioning coffee among cafés). A feature can win both selections.
+        if let Some((&(Reverse(cutoff), _, _), _)) = self.best.last_key_value() {
+            for (rank @ (Reverse(score), _, id), hit) in self.coverage.into_iter().flatten() {
+                if score >= cutoff && !self.retained.contains_key(&id) {
+                    self.best.insert(rank, hit);
+                }
+            }
+        }
+        self.best
+            .into_iter()
+            .map(|((Reverse(score), _, _), hit)| (score, hit))
+            .collect()
+    }
+
     fn collect(
         &mut self,
         mut rows: Rows<'_>,
         query: &str,
         terms: &[&str],
-        by_category: bool,
+        kind: MatchKind,
     ) -> Result<()> {
         let Self {
             bounds,
@@ -333,15 +371,24 @@ impl Results<'_> {
             if bounds.is_some_and(|area| !area.contains(position)) {
                 continue;
             }
-            let score = if !by_category {
-                relevance(query, terms, key, name, category)
-            } else if terms.is_empty() {
-                // All category hits precede incidental name matches and tie on score.
-                CATEGORY_SCORE
-            } else {
-                // Preserve full landmark names (340+). Within a category a bank
-                // operator or brand counts as much as the primary name.
-                if key.starts_with(query) { 330 } else { 300 }
+            let score = match kind {
+                MatchKind::Street => {
+                    if row.get::<_, bool>(6)? {
+                        310
+                    } else {
+                        320
+                    }
+                }
+                MatchKind::Name => relevance(query, terms, key, name, category),
+                MatchKind::Category if terms.is_empty() => {
+                    // All category hits precede incidental name matches and tie on score.
+                    CATEGORY_SCORE
+                }
+                MatchKind::Category => {
+                    // Preserve full landmark names (340+). Within a category a bank
+                    // operator or brand counts as much as the primary name.
+                    if key.starts_with(query) { 330 } else { 300 }
+                }
             };
             let distance_m = distance(*center, position);
             let feature_id = FeatureId::from_raw(id).context("invalid place ID")?;

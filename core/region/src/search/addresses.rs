@@ -5,7 +5,7 @@ use rowan_features::{FeatureId, Position, house_key, search_key, search_words};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::collections::{HashMap, HashSet};
 
-mod query;
+pub(super) mod query;
 
 #[cfg(test)]
 mod tests;

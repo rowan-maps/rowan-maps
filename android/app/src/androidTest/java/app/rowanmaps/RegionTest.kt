@@ -18,6 +18,26 @@ class RegionTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    fun categoryOnStreetShowsBuildingAddressWithoutChangingTags() = runBlocking {
+        val installed = context.loadRegion("light")
+        assumeTrue(installed?.id == "ru-saint-petersburg")
+        checkNotNull(installed).use { region ->
+            val center = Coordinates(303258949, 599358633)
+            val cafes = region.search("кафе на Невском", center, 200)
+            assertTrue(cafes.all { it.address == null })
+            val rene = cafes.single { it.featureId == 3727277048L }
+            val feature = checkNotNull(region.lookup(rene.featureId))
+            assertEquals("Невский проспект, 28", feature.card.buildingAddress)
+            assertEquals(null, feature.card.address)
+            assertTrue("addr:street" !in feature.tags)
+            assertTrue(cafes.indexOf(rene) > 0)
+            val explicit = checkNotNull(region.lookup(cafes.first().featureId))
+            assertTrue(explicit.card.address?.startsWith("Невский проспект") == true)
+            assertEquals(null, explicit.card.buildingAddress)
+        }
+    }
+
+    @Test
     fun addressesShareTheListAndRespectMapBounds() = runBlocking {
         val installed = context.loadRegion("light")
         assumeTrue(installed?.id == "ru-saint-petersburg")
