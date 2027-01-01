@@ -1,10 +1,31 @@
 package app.rowanmaps
 
 import app.rowanmaps.core.NativeUserData
+import org.maplibre.android.geometry.LatLngBounds
 import org.junit.Assert.*
 import org.junit.Test
 
 class SearchTest {
+    @Test
+    fun nearbyMarkersYieldToHigherRankedPlacesAtTheCurrentZoom() {
+        val points = doubleArrayOf(100.0, 100.0, 120.0, 102.0, 149.0, 100.0, 149.0, 100.0)
+        assertArrayEquals(booleanArrayOf(true, false, true, false), markerIcons(points, 1f))
+        assertArrayEquals(booleanArrayOf(true, false, false, false), markerIcons(points, 2f))
+        val zoomed = DoubleArray(points.size) { points[it] * 2 }
+        assertArrayEquals(booleanArrayOf(true, true, true, false), markerIcons(zoomed, 1f))
+    }
+
+    @Test
+    fun mapBudgetUsesLogicalDisplaySizeAndStaysBoundedOnTablets() {
+        val bounds = LatLngBounds.from(60.0, 30.5, 59.9, 30.3)
+        val phone = bounds.searchArea(400, 400, 1f)
+        assertEquals(phone, bounds.searchArea(1200, 1200, 3f))
+        assertEquals(8, phone.columns.toInt())
+        assertEquals(8, phone.rows.toInt())
+        val tablet = bounds.searchArea(3200, 2400, 1f)
+        assertTrue(tablet.columns.toInt() * tablet.rows.toInt() + SEARCH_RESULT_LIMIT <= 200)
+    }
+
     @Test
     fun namedBuildingsUseTheirOwnTitleAndCategory() {
         assertEquals("Здание", placeType("building"))

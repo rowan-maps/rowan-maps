@@ -107,7 +107,7 @@ internal fun SearchCategories(picker: MapSelection, compact: Boolean, submit: (S
 
 @Composable
 internal fun SearchHistory(
-    picker: MapSelection, surface: Color, accent: Color, submit: (String) -> Unit, close: () -> Unit,
+    picker: MapSelection, surface: Color, accent: Color, submit: (String) -> Unit,
 ) {
     val revision by UserData.historyRevision.collectAsState()
     val enabled by UserData.historyEnabled.collectAsState()
@@ -172,7 +172,7 @@ internal fun SearchHistory(
                             contentAlignment = Alignment.Center) { CardIcon(Glyph.Clock, ink.copy(alpha = 0.7f)) }
                     }) { RemoveEntry(entry.id, query) }
                 } else {
-                    SearchPlaceRow(picker, checkNotNull(entry.featureId), null, accent, close, entry.id)
+                    SearchPlaceRow(picker, checkNotNull(entry.featureId), null, accent, entry.id)
                 }
             }
         }
@@ -189,7 +189,7 @@ private fun RemoveEntry(id: Long, title: String) {
 
 @Composable
 internal fun SearchPlaceRow(
-    picker: MapSelection, id: Long, result: SearchResult?, accent: Color, close: () -> Unit,
+    picker: MapSelection, id: Long, result: SearchResult?, accent: Color,
     historyId: Long? = null,
 ) {
     val bookmarks by UserData.bookmarks.collectAsState()
@@ -216,8 +216,6 @@ internal fun SearchPlaceRow(
         else listOfNotNull(kind.takeUnless { it == title }, place?.card?.address ?: place?.card?.city)
             .joinToString("  ·  ").ifBlank { null }
     SearchRow(title, subtitle, onClick = if (place?.place == null) null else ({
-        UserData.rememberPlace(picker.region.id, id)
-        close()
         picker.openPlace(place)
     }), icon = {
         if (category != null) PlaceIcon(picker, category, Modifier.size(38.dp))

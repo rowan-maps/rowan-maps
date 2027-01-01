@@ -17,7 +17,55 @@ mod ranking;
 #[cfg(test)]
 mod tests;
 
-#[derive(Debug)]
+/// Inclusive WGS84 bounds in degrees × 10⁷. West > east crosses the dateline.
+#[derive(Clone, Copy, Debug)]
+pub struct SearchBounds {
+    pub west: i32,
+    pub south: i32,
+    pub east: i32,
+    pub north: i32,
+    /// Reserve up to one place per cell from the result budget. Zero
+    /// disables spatial sampling and only applies the geographic filter.
+    pub columns: u8,
+    pub rows: u8,
+}
+
+impl SearchBounds {
+    fn cells(self, limit: usize) -> usize {
+        let count = usize::from(self.columns) * usize::from(self.rows);
+        if count + 5 <= limit { count } else { 0 }
+    }
+
+    fn cell(self, point: Position) -> usize {
+        // Use wide arithmetic: even a valid E7 longitude span can exceed i32.
+        let eastward = |lon: i32| {
+            let dx = i64::from(lon) - i64::from(self.west);
+            if dx < 0 { dx + 3_600_000_000 } else { dx }
+        };
+        let index = |offset: i64, span: i64, count: u8| {
+            (offset * i64::from(count) / span.max(1)).min(i64::from(count) - 1)
+        };
+        let x = index(eastward(point.lon_e7), eastward(self.east), self.columns);
+        let y = index(
+            i64::from(point.lat_e7) - i64::from(self.south),
+            i64::from(self.north) - i64::from(self.south),
+            self.rows,
+        );
+        (y * i64::from(self.columns) + x) as usize
+    }
+
+    fn contains(self, point: Position) -> bool {
+        let lon = point.lon_e7;
+        (self.south..=self.north).contains(&point.lat_e7)
+            && if self.west <= self.east {
+                (self.west..=self.east).contains(&lon)
+            } else {
+                lon >= self.west || lon <= self.east
+            }
+    }
+}
+
+#[derive(Clone, Debug)]
 pub struct SearchHit {
     pub feature_id: FeatureId,
     /// Original OSM `name`, if present.
@@ -54,6 +102,18 @@ impl Region {
         limit: usize,
         profile: &SearchProfile,
     ) -> Result<Vec<SearchHit>> {
+        self.search_in_bounds(query, center, limit, profile, None)
+    }
+
+    /// Restrict every search branch before ranking and truncating results.
+    pub fn search_in_bounds(
+        &mut self,
+        query: &str,
+        center: Position,
+        limit: usize,
+        profile: &SearchProfile,
+        bounds: Option<SearchBounds>,
+    ) -> Result<Vec<SearchHit>> {
         search(
             &mut self.db,
             &mut self.search_words,
@@ -61,6 +121,7 @@ impl Region {
             center,
             limit,
             profile,
+            bounds,
         )
     }
 }
@@ -72,6 +133,7 @@ fn search(
     center: Position,
     limit: usize,
     profile: &SearchProfile,
+    bounds: Option<SearchBounds>,
 ) -> Result<Vec<SearchHit>> {
     let query = search_key(query);
     let length = query
@@ -82,11 +144,22 @@ fn search(
     if limit == 0 || length < 2 {
         return Ok(Vec::new());
     }
+    let latitude = -900_000_000..=900_000_000;
+    let longitude = -1_800_000_000..=1_800_000_000;
     ensure!(
-        (-900_000_000..=900_000_000).contains(&center.lat_e7)
-            && (-1_800_000_000..=1_800_000_000).contains(&center.lon_e7),
+        latitude.contains(&center.lat_e7) && longitude.contains(&center.lon_e7),
         "invalid search center"
     );
+    if let Some(area) = bounds {
+        ensure!(
+            area.south <= area.north
+                && latitude.contains(&area.south)
+                && latitude.contains(&area.north)
+                && longitude.contains(&area.west)
+                && longitude.contains(&area.east),
+            "invalid search bounds"
+        );
+    }
     if !db.table_exists(None, c"search_fts")? {
         let savepoint = db.savepoint()?;
         format::build_name_index(&savepoint)?;
@@ -94,11 +167,15 @@ fn search(
     }
     // The top-five quota must not depend on the caller's display limit.
     let branch_limit = limit.max(5);
-    let original = literal(db, &query, center, branch_limit, profile)?;
+    // Keep a ranked core plus a bounded spatial supplement for maps.
+    let core_limit = branch_limit - bounds.map_or(0, |area| area.cells(branch_limit));
+    let original = literal(db, &query, center, branch_limit, profile, bounds)?;
     let exact = original
         .first()
         .is_some_and(|(score, hit)| *score == CATEGORY_SCORE || hit.matched_key == query);
-    if !original.is_empty() && (limit == 1 || length < 4 || (exact && original.len() >= limit)) {
+    if !original.is_empty()
+        && (limit == 1 || length < 4 || (exact && original.len() >= core_limit.min(limit)))
+    {
         return Ok(original
             .into_iter()
             .take(limit)
@@ -107,7 +184,7 @@ fn search(
     }
     let mut alternatives = Vec::new();
     for (alternative, penalty) in corrections::generate(db, dictionary, &query)? {
-        let hits = literal(db, &alternative, center, branch_limit, profile)?;
+        let hits = literal(db, &alternative, center, branch_limit, profile, bounds)?;
         alternatives.push((penalty, hits));
     }
     Ok(ranking::merge(original, alternatives, exact, limit))
@@ -122,16 +199,20 @@ fn literal(
     center: Position,
     limit: usize,
     profile: &SearchProfile,
+    bounds: Option<SearchBounds>,
 ) -> Result<Vec<Scored>> {
     let terms = search_words(query).collect::<Vec<_>>();
     if terms.is_empty() {
         return Ok(Vec::new());
     }
     let intent = categories::split(&terms);
+    let cells = bounds.map_or(0, |area| area.cells(limit));
     let mut results = Results {
+        bounds,
+        coverage: vec![None; cells],
         profile,
         center,
-        limit,
+        limit: limit - cells,
         best: BTreeMap::new(),
         retained: HashMap::new(),
     };
@@ -177,6 +258,15 @@ fn literal(
             )?;
         }
     }
+    // Do not fill empty cells with weaker text matches (e.g. a museum
+    // mentioning coffee among cafés). A feature can win both selections.
+    if let Some((&(Reverse(cutoff), _, _), _)) = results.best.last_key_value() {
+        for (rank @ (Reverse(score), _, id), hit) in results.coverage.into_iter().flatten() {
+            if score >= cutoff && !results.retained.contains_key(&id) {
+                results.best.insert(rank, hit);
+            }
+        }
+    }
     Ok(results
         .best
         .into_iter()
@@ -196,6 +286,8 @@ fn expression(terms: &[&str]) -> String {
 // Both search paths compete for the same bounded top list. A SQL LIMIT
 // before ranking would discard nearby branches with larger IDs.
 struct Results<'a> {
+    bounds: Option<SearchBounds>,
+    coverage: Vec<Option<(Rank, SearchHit)>>,
     profile: &'a SearchProfile,
     center: Position,
     limit: usize,
@@ -212,6 +304,8 @@ impl Results<'_> {
         by_category: bool,
     ) -> Result<()> {
         let Self {
+            bounds,
+            coverage,
             profile,
             center,
             limit,
@@ -228,6 +322,9 @@ impl Results<'_> {
                 lon_e7: row.get(4)?,
                 lat_e7: row.get(5)?,
             };
+            if bounds.is_some_and(|area| !area.contains(position)) {
+                continue;
+            }
             let score = if !by_category {
                 relevance(query, terms, key, name, category)
             } else if terms.is_empty() {
@@ -243,6 +340,25 @@ impl Results<'_> {
             let ranking_m =
                 ranking::ranking_distance(profile, feature_id, category, score, distance_m);
             let rank = (Reverse(score), ranking_m, id);
+            let make_hit = || SearchHit {
+                feature_id,
+                name: name.map(str::to_owned),
+                matched_key: key.to_owned(),
+                category,
+                position,
+                distance_m,
+            };
+            if !coverage.is_empty()
+                && let Some(area) = bounds
+            {
+                let cell = &mut coverage[area.cell(position)];
+                if cell
+                    .as_ref()
+                    .is_none_or(|(old, hit)| (rank, key) < (*old, hit.matched_key.as_str()))
+                {
+                    *cell = Some((rank, make_hit()));
+                }
+            }
             if best.len() == *limit
                 && best
                     .last_key_value()
@@ -258,17 +374,7 @@ impl Results<'_> {
                 best.remove(previous);
             }
             retained.insert(id, rank);
-            best.insert(
-                rank,
-                SearchHit {
-                    feature_id,
-                    name: name.map(str::to_owned),
-                    matched_key: key.to_owned(),
-                    category,
-                    position,
-                    distance_m,
-                },
-            );
+            best.insert(rank, make_hit());
             if best.len() > *limit
                 && let Some((_, removed)) = best.pop_last()
             {

@@ -48,7 +48,11 @@ The [OpenStreetMap credit](https://www.openstreetmap.org/copyright) appears at s
 
 ## Search
 
-Tap the bottom search bar to open full-screen search. Choose a category, swipe to History or type at least two letters or digits. Results use the current map center and local personalization settings. Select a place to open its card. The search button on the keyboard confirms a query and hides the keyboard.
+Tap the bottom search bar to open full-screen search. Choose a category, swipe to History or type at least two letters or digits. Results use the current map center and local personalization settings. Choose a category, tap “На карте” or submit with the keyboard to see results on the map.
+
+The editor lists up to 30 matches. Map searches reserve space for those ranked results and supplement them with relevant places across the visible area. The budget depends on screen size and is capped at 200. Large icons yield to small dots when they would overlap.
+
+Drag the results sheet to collapse it, see a preview or scroll through the expanded list. Select a marker or a row to open its card; Back restores the previous camera and list position. Tap the query to edit it or the × button to leave results. Zooming automatically refreshes results once the camera settles. After panning, tap “Искать здесь” to search the area above the sheet. Existing results remain visible during refresh.
 
 History keeps the latest 100 confirmed queries and selected places on this device. Each region shows its own entries; selecting a previous query runs it again at the current map center. Remove an entry with its × button. Settings → Search and personalization lets you pause recording or clear history across all regions without changing bookmarks or familiarity scores.
 

@@ -18,6 +18,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression as Expr
@@ -93,7 +94,9 @@ internal class MapSelection(
     var showingList by mutableStateOf(false)
         private set
     private var request: Job? = null
+    private var returnCamera: CameraPosition? = null
     private val places = checkNotNull(style.getLayerAs<SymbolLayer>("poi-places"))
+    val searchMarkers = SearchMarkers(style, map, places, region, density, dark)
     private val placeSource = checkNotNull(style.getSourceAs<VectorSource>("places"))
     private val accent = if (dark) "#ff9464" else "#ef4524"
 
@@ -115,7 +118,27 @@ internal class MapSelection(
         source to layers.toTypedArray()
     }.sortedBy { priority(it.first) }
 
-    fun tap(location: LatLng) = pick(location, inspectAll = false)
+    fun hideSearchMarkers() {
+        if (!searchMarkers.active) return
+        request?.cancel()
+        searchMarkers.hide()
+    }
+
+    fun tap(location: LatLng): Boolean {
+        if (!searchMarkers.active) return pick(location, inspectAll = false)
+        request?.cancel()
+        val id = searchMarkers.hit(location) ?: return true
+        request = scope.launch {
+            try {
+                region.lookup(id)?.let(::openPlace)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.e("RowanMaps", "Cannot read search result $id", error)
+            }
+        }
+        return true
+    }
 
     fun longPress(location: LatLng) = pick(location, inspectAll = true)
 
@@ -181,8 +204,14 @@ internal class MapSelection(
         return selectionFor(hit, feature)
     }
 
-    fun markerIcon(category: String): Bitmap? =
-        region.markers.optJSONObject(category)?.let { style.getImage(it.getString("icon")) }
+    // A style owns one sprite atlas. Reuse its icons when a zoom refresh
+    // replaces the visible list rows instead of reading them via JNI again.
+    private val markerIcons = mutableMapOf<String, Bitmap>()
+
+    fun markerIcon(category: String): Bitmap? {
+        val name = region.markers.optJSONObject(category)?.getString("icon") ?: return null
+        return markerIcons[name] ?: style.getImage(name)?.also { markerIcons[name] = it }
+    }
 
     private fun selectionFor(hit: Hit, feature: FeatureInfo, centerAboveCard: Boolean = false): Selection {
         val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.shape == Shape.POINT }
@@ -204,6 +233,9 @@ internal class MapSelection(
             Hit(feature.featureId, "places", Shape.POINT, point, null)
         }
         clear()
+        UserData.rememberPlace(region.id, feature.featureId)
+        map.cancelTransitions()
+        returnCamera = map.cameraPosition
         val zoom = if (building) 16.0 else maxOf(16.0, map.cameraPosition.zoom)
         map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
         show(selectionFor(hit, feature, centerAboveCard = building))
@@ -233,6 +265,8 @@ internal class MapSelection(
         showingList = false
         resetStyle()
         selected = null
+        returnCamera?.let { map.moveCamera(CameraUpdateFactory.newCameraPosition(it)) }
+        returnCamera = null
     }
 
     // Hide the original symbol without changing collisions or moving nearby labels.

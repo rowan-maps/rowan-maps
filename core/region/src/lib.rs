@@ -16,7 +16,7 @@
 
 pub mod format;
 mod search;
-pub use search::SearchHit;
+pub use search::{SearchBounds, SearchHit};
 #[cfg(test)]
 mod tests;
 

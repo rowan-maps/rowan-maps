@@ -107,7 +107,7 @@ class MainActivity : ComponentActivity() {
                 // A restored search can precede MapLibre's sprite atlas after
                 // rotation. Wait for the map before caching category icons.
                 if (searching && picker != null && mapLoaded) {
-                    SearchScreen(picker) { searching = false }
+                    SearchFlow(picker) { searching = false }
                 } else if (picker?.selected == null) {
                     MapControls(picker, theme == "dark", showCredit) {
                         picker?.clear()

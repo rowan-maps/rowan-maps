@@ -14,6 +14,7 @@ fn search(
         center,
         limit,
         &SearchProfile::default(),
+        None,
     )
 }
 
@@ -57,6 +58,188 @@ fn add(
 }
 
 #[test]
+fn dense_viewport_keeps_leaders_and_covers_sparse_cells() -> Result<()> {
+    let mut db = fixture()?;
+    for i in 1..=90 {
+        add(
+            &db,
+            i * 4,
+            "Coffee",
+            "cafe",
+            CENTER.lon_e7 + i as i32 * 10,
+            &["Coffee Shop"],
+        )?;
+    }
+    // The usual nearest 30 (or even 90) would miss three quarters of the map.
+    for (id, dx, dy) in [(400, -8000, 1000), (404, -8000, -1000), (408, 8000, -1000)] {
+        add(&db, id, "Coffee", "cafe", CENTER.lon_e7 + dx, &[])?;
+        db.execute(
+            "UPDATE places SET lat_e7=? WHERE id=?",
+            params![CENTER.lat_e7 + dy, id],
+        )?;
+    }
+    format::build_name_index(&db)?;
+    let bounds = SearchBounds {
+        west: CENTER.lon_e7 - 10000,
+        east: CENTER.lon_e7 + 10000,
+        south: CENTER.lat_e7 - 2000,
+        north: CENTER.lat_e7 + 2000,
+        columns: 2,
+        rows: 2,
+    };
+    for q in ["кофе", "Coffee", "Cofefe"] {
+        let hits = super::search(
+            &mut db,
+            &mut None,
+            q,
+            CENTER,
+            34,
+            &SearchProfile::default(),
+            Some(bounds),
+        )?;
+        let ids = hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>();
+        assert_eq!(
+            &ids[..30],
+            (1..=30).map(|i| i * 4).collect::<Vec<_>>(),
+            "{q}"
+        );
+        assert!(
+            ids.len() <= 34 && [400, 404, 408].iter().all(|id| ids.contains(id)),
+            "{q}: {ids:?}"
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn coverage_does_not_promote_a_weak_alias_to_fill_an_empty_cell() -> Result<()> {
+    let mut db = fixture()?;
+    for i in 1..=12 {
+        add(
+            &db,
+            i * 4,
+            "Coffee",
+            "cafe",
+            CENTER.lon_e7 + i as i32 * 10,
+            &[],
+        )?;
+    }
+    add(
+        &db,
+        100,
+        "Hotel",
+        "hotel",
+        CENTER.lon_e7 - 5000,
+        &["Coffee Hall"],
+    )?;
+    format::build_name_index(&db)?;
+    let area = SearchBounds {
+        west: CENTER.lon_e7 - 10000,
+        east: CENTER.lon_e7 + 10000,
+        south: CENTER.lat_e7,
+        north: CENTER.lat_e7,
+        columns: 2,
+        rows: 1,
+    };
+    let hits = super::search(
+        &mut db,
+        &mut None,
+        "coffee",
+        CENTER,
+        7,
+        &SearchProfile::default(),
+        Some(area),
+    )?;
+    assert_eq!(hits.len(), 5);
+    assert!(hits.iter().all(|h| h.category == Category::Cafe));
+    let invalid = SearchBounds {
+        north: area.south - 1,
+        ..area
+    };
+    assert!(
+        super::search(
+            &mut db,
+            &mut None,
+            "coffee",
+            CENTER,
+            7,
+            &SearchProfile::default(),
+            Some(invalid)
+        )
+        .is_err()
+    );
+    Ok(())
+}
+
+#[test]
+fn viewport_filters_names_categories_and_corrections_before_limiting() -> Result<()> {
+    let mut db = fixture()?;
+    for i in 1..=12 {
+        add(
+            &db,
+            i * 4,
+            "Coffee",
+            "cafe",
+            CENTER.lon_e7 + i as i32 * 1000,
+            &[],
+        )?;
+    }
+    format::build_name_index(&db)?;
+    let bounds = SearchBounds {
+        west: CENTER.lon_e7 + 11000,
+        east: CENTER.lon_e7 + 12000,
+        south: CENTER.lat_e7 - 10,
+        north: CENTER.lat_e7 + 10,
+        columns: 0,
+        rows: 0,
+    };
+    for q in ["cof", "кафе", "cofefe", "кафе cof"] {
+        let hits = super::search(
+            &mut db,
+            &mut None,
+            q,
+            CENTER,
+            1,
+            &SearchProfile::default(),
+            Some(bounds),
+        )?;
+        assert_eq!(hits[0].feature_id.raw(), 44, "{q}");
+    }
+    Ok(())
+}
+
+#[test]
+fn viewport_crossing_the_dateline_excludes_inland_matches() -> Result<()> {
+    let mut db = fixture()?;
+    for (id, longitude) in [(4, 0), (8, -1_799_000_000), (12, 1_799_000_000)] {
+        add(&db, id, "Cafe", "cafe", longitude, &[])?;
+    }
+    format::build_name_index(&db)?;
+    let bounds = SearchBounds {
+        west: 1_790_000_000,
+        east: -1_790_000_000,
+        south: CENTER.lat_e7,
+        north: CENTER.lat_e7,
+        columns: 0,
+        rows: 0,
+    };
+    let hits = super::search(
+        &mut db,
+        &mut None,
+        "cafe",
+        CENTER,
+        10,
+        &SearchProfile::default(),
+        Some(bounds),
+    )?;
+    assert_eq!(
+        hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>(),
+        [12, 8]
+    );
+    Ok(())
+}
+
+#[test]
 fn familiarity_ranks_before_limiting_but_keeps_real_distances() -> Result<()> {
     use rowan_user::{Interaction, UserData};
     let mut db = fixture()?;
@@ -80,7 +263,7 @@ fn familiarity_ranks_before_limiting_but_keeps_real_distances() -> Result<()> {
     let mut dictionary = None;
     for query in ["пятерочка", "пятерчока", "pyaterochka", "магазин пятерочка"]
     {
-        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 2, &profile)?;
+        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 2, &profile, None)?;
         assert_eq!(hits[0].feature_id, favorite, "{query}");
         assert!(hits[0].distance_m > hits[1].distance_m);
         assert_eq!(hits[1].feature_id.raw(), 4);
@@ -89,7 +272,15 @@ fn familiarity_ranks_before_limiting_but_keeps_real_distances() -> Result<()> {
         lon_e7: CENTER.lon_e7 - 1_500_000,
         ..CENTER
     };
-    let hits = super::search(&mut db, &mut dictionary, "пятерочка", moved, 1, &profile)?;
+    let hits = super::search(
+        &mut db,
+        &mut dictionary,
+        "пятерочка",
+        moved,
+        1,
+        &profile,
+        None,
+    )?;
     assert_eq!(hits[0].feature_id.raw(), 4);
     Ok(())
 }
@@ -116,7 +307,7 @@ fn bookmark_only_breaks_relevant_ties_and_respects_service_limits() -> Result<()
     let profile = user.search_profile(0)?;
     for (query, expected) in [("север", 8), ("банкомат", 16), ("скамейка", 24)]
     {
-        let hits = super::search(&mut db, &mut None, query, CENTER, 1, &profile)?;
+        let hits = super::search(&mut db, &mut None, query, CENTER, 1, &profile, None)?;
         assert_eq!(hits[0].feature_id.raw(), expected, "{query}");
     }
     Ok(())
@@ -380,7 +571,7 @@ fn category_words_remain_searchable_as_names() -> Result<()> {
     let mut ids = hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>();
     ids.sort_unstable();
     assert_eq!(ids, [4, 8, 12]);
-    assert!(literal(&db, "аптекам", CENTER, 10, &SearchProfile::default())?.is_empty());
+    assert!(literal(&db, "аптекам", CENTER, 10, &SearchProfile::default(), None)?.is_empty());
     assert!(search(&mut db, "аптекаммм", CENTER, 10)?.is_empty());
     Ok(())
 }
@@ -400,10 +591,10 @@ fn transliterate_overlapping_vowels_and_reuse_the_regional_dictionary() -> Resul
     format::build_name_index(&db)?;
     let mut dictionary = None;
     let profile = SearchProfile::default();
-    super::search(&mut db, &mut dictionary, "пет", CENTER, 5, &profile)?;
+    super::search(&mut db, &mut dictionary, "пет", CENTER, 5, &profile, None)?;
     assert!(dictionary.is_none());
     for (query, id) in [("petropavlovskaya krepost", 4), ("rossiya", 8)] {
-        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 5, &profile)?;
+        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 5, &profile, None)?;
         assert_eq!(
             hits.first().map(|hit| hit.feature_id.raw()),
             Some(id),

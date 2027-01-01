@@ -1,0 +1,148 @@
+package app.rowanmaps
+
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.core.graphics.PathParser
+import androidx.core.graphics.createBitmap
+import app.rowanmaps.core.Coordinates
+import app.rowanmaps.core.SearchResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.Style
+import org.maplibre.android.style.expressions.Expression as Expr
+import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Property
+import org.maplibre.android.style.layers.PropertyFactory.*
+import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
+import org.maplibre.android.style.sources.GeoJsonSource
+import org.maplibre.geojson.Feature
+import org.maplibre.geojson.FeatureCollection
+import org.maplibre.geojson.Point
+import kotlin.math.roundToInt
+
+internal fun LatLng.coordinates() = Coordinates((longitude * 1e7).roundToInt(), (latitude * 1e7).roundToInt())
+internal fun Coordinates.latLng() = LatLng(latE7 / 1e7, lonE7 / 1e7)
+
+// Coordinates are screen pixels in rank order. Only full icons compete
+// for space; a nearby dot must not prevent a later icon from being shown.
+internal fun markerIcons(points: DoubleArray, density: Float): BooleanArray {
+    val spacing = 36.0 * density
+    val icons = BooleanArray(points.size / 2)
+    for (index in icons.indices) {
+        icons[index] = (0 until index).none { other ->
+            if (!icons[other]) return@none false
+            val dx = points[index * 2] - points[other * 2]
+            val dy = points[index * 2 + 1] - points[other * 2 + 1]
+            dx * dx + dy * dy < spacing * spacing
+        }
+    }
+    return icons
+}
+
+internal class SearchMarkers(
+    private val style: Style,
+    private val map: MapLibreMap,
+    private val places: SymbolLayer,
+    private val region: Region,
+    private val density: Float,
+    private val dark: Boolean,
+) {
+    private val source = "search-results"
+    private val symbols = "result-icons"
+    private val circles = "result-circles"
+    private val building = "search-building"
+    private var results = emptyList<SearchResult>()
+    private var data: GeoJsonSource? = null
+    val active get() = data != null
+
+    private fun screenPoints(rows: List<SearchResult>): DoubleArray {
+        val input = DoubleArray(rows.size * 2) { index ->
+            val p = rows[index / 2].position
+            (if (index % 2 == 0) p.latE7 else p.lonE7) / 1e7
+        }
+        return DoubleArray(input.size).also {
+            if (input.isNotEmpty()) map.projection.toScreenLocations(input, it)
+        }
+    }
+
+    suspend fun show(rows: List<SearchResult>) {
+        val points = screenPoints(rows)
+        val collection = withContext(Dispatchers.Default) {
+            val icons = markerIcons(points, density)
+            FeatureCollection.fromFeatures(rows.mapIndexed { index, row ->
+                val point = row.position.latLng()
+                Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
+                    val marker = region.markers.optJSONObject(row.category)
+                    addStringProperty("color", marker?.getString(if (dark) "dark" else "light") ?: "#40536a")
+                    if (icons[index]) addStringProperty("icon", marker?.getString("icon") ?: building)
+                }
+            })
+        }
+        results = rows
+        // Keep both layers attached through zoom changes. Recreating the
+        // style layers resets MapLibre's symbol placement and fade state.
+        data?.let {
+            it.setGeoJson(collection)
+            return
+        }
+        if (style.getImage(building) == null) {
+            // A search-only building has no sprite in the POI atlas.
+            val bitmap = createBitmap(76, 76)
+            bitmap.density = 640
+            val canvas = Canvas(bitmap)
+            val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.rgb(64, 83, 106) }
+            canvas.drawCircle(38f, 38f, 36f, paint)
+            canvas.translate(14f, 14f)
+            canvas.scale(2f, 2f)
+            paint.color = Color.WHITE
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 2f
+            canvas.drawPath(PathParser.createPathFromPathData(Glyph.Building.path), paint)
+            style.addImage(building, bitmap)
+        }
+        places.setProperties(visibility(Property.NONE))
+        // Reuse z12 tiles above city zoom instead of splitting this small
+        // in-memory result set into fresh tiles at every zoom level.
+        val options = GeoJsonOptions().withMaxZoom(12)
+        data = GeoJsonSource(source, collection, options).also(style::addSource)
+        style.addLayer(CircleLayer(circles, source).withProperties(
+            circleRadius(4.5f), circleColor(Expr.get("color")),
+            circleStrokeWidth(1.5f), circleStrokeColor(if (dark) Color.DKGRAY else Color.WHITE),
+        ))
+        style.addLayer(SymbolLayer(symbols, source).withFilter(Expr.has("icon")).withProperties(
+            iconImage(Expr.get("icon")), iconSize(1.55f),
+            iconAllowOverlap(true), iconIgnorePlacement(true),
+        ))
+    }
+
+    fun hide() {
+        data = null
+        results = emptyList()
+        if (!style.isFullyLoaded) return
+        style.removeLayer(symbols)
+        style.removeLayer(circles)
+        style.removeSource(source)
+        places.setProperties(visibility(Property.VISIBLE))
+    }
+
+    // Resolve against the original 64-bit IDs, including overlapping points.
+    fun hit(location: LatLng): Long? {
+        val projection = map.projection
+        val tap = projection.toScreenLocation(location)
+        val points = screenPoints(results)
+        var best = 23.0 * density
+        var result: Long? = null
+        for ((index, row) in results.withIndex()) {
+            val distance = kotlin.math.hypot(points[index * 2] - tap.x, points[index * 2 + 1] - tap.y)
+            if (distance < best) {
+                best = distance
+                result = row.featureId
+            }
+        }
+        return result
+    }
+}

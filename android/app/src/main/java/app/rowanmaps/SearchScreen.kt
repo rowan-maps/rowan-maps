@@ -45,15 +45,16 @@ import app.rowanmaps.core.SearchResult
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @Composable
-internal fun SearchScreen(picker: MapSelection, close: () -> Unit) {
+internal fun SearchScreen(
+    picker: MapSelection,
+    initialQuery: String,
+    center: Coordinates,
+    showOnMap: (String) -> Unit,
+    close: () -> Unit,
+) {
     val region = picker.region
-    val center = remember(picker) {
-        val target = picker.map.cameraPosition.target ?: region.bounds.center
-        Coordinates((target.longitude * 1e7).roundToInt(), (target.latitude * 1e7).roundToInt())
-    }
     val ink = if (picker.dark) Color(0xffedf2fa) else Color(0xff202939)
     val surface = if (picker.dark) Color(0xff202939) else Color.White
     val accent = if (picker.dark) Color(0xffff9574) else Color(0xffcf4025)
@@ -63,16 +64,15 @@ internal fun SearchScreen(picker: MapSelection, close: () -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val pager = rememberPagerState { 2 }
     val scope = rememberCoroutineScope()
-    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) { mutableStateOf(TextFieldValue()) }
-    var editing by rememberSaveable { mutableStateOf(true) }
+    var input by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(initialQuery, TextRange(initialQuery.length)))
+    }
     val query = input.text.trim()
     val compact = with(LocalConfiguration.current) { screenWidthDp >= 550 && screenWidthDp > screenHeightDp }
     val offset = remember { Animatable(1f) }
     LaunchedEffect(Unit) {
-        if (editing) {
-            focus.requestFocus()
-            keyboard?.show()
-        }
+        focus.requestFocus()
+        keyboard?.show()
         offset.animateTo(0f, tween(220))
     }
     fun dismiss() {
@@ -81,10 +81,9 @@ internal fun SearchScreen(picker: MapSelection, close: () -> Unit) {
     }
     fun submit(value: String) {
         if (!searchable(value)) return
-        editing = false
         manager.clearFocus()
-        input = TextFieldValue(value, TextRange(value.length))
         UserData.rememberQuery(region.id, value)
+        showOnMap(value)
     }
     BackHandler { dismiss() }
     val tabs: @Composable (Modifier) -> Unit = { modifier ->
@@ -122,7 +121,7 @@ internal fun SearchScreen(picker: MapSelection, close: () -> Unit) {
                     }
                     BasicTextField(
                         value = input,
-                        onValueChange = { input = it; editing = true },
+                        onValueChange = { input = it },
                         singleLine = true,
                         modifier = Modifier.weight(1f).focusRequester(focus).heightIn(min = 48.dp)
                             .semantics { contentDescription = "Поиск" },
@@ -142,7 +141,6 @@ internal fun SearchScreen(picker: MapSelection, close: () -> Unit) {
                     if (input.text.isNotEmpty()) {
                         IconButton(onClick = {
                             input = TextFieldValue()
-                            editing = true
                             focus.requestFocus()
                             keyboard?.show()
                         }, modifier = Modifier.semantics { contentDescription = "Очистить запрос" }) {
@@ -157,10 +155,10 @@ internal fun SearchScreen(picker: MapSelection, close: () -> Unit) {
                 if (!compact) tabs(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top) { page ->
                     if (page == 0) SearchCategories(picker, compact, ::submit)
-                    else SearchHistory(picker, surface, accent, ::submit, ::dismiss)
+                    else SearchHistory(picker, surface, accent, ::submit)
                 }
             } else {
-                SearchResults(picker, center, query, accent, editing, compact, { submit(query) }, ::dismiss)
+                SearchResults(picker, center, query, accent, compact) { submit(query) }
             }
         }
     }
@@ -175,10 +173,8 @@ private fun ColumnScope.SearchResults(
     center: Coordinates,
     query: String,
     accent: Color,
-    editing: Boolean,
     compact: Boolean,
     submit: () -> Unit,
-    close: () -> Unit,
 ) {
     val ink = LocalContentColor.current
     if (!searchable(query)) {
@@ -190,9 +186,9 @@ private fun ColumnScope.SearchResults(
     var hits by remember(query) { mutableStateOf<List<SearchResult>?>(null) }
     var failed by remember(query) { mutableStateOf(false) }
     LaunchedEffect(query, center) {
-        if (editing) delay(100)
+        delay(100)
         try {
-            hits = picker.region.search(query, center, 30)
+            hits = picker.region.search(query, center, SEARCH_RESULT_LIMIT)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
@@ -210,17 +206,19 @@ private fun ColumnScope.SearchResults(
             key(query) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                     items(rows, key = { it.featureId }) { result ->
-                        SearchPlaceRow(picker, result.featureId, result, accent, close)
+                        SearchPlaceRow(picker, result.featureId, result, accent)
                     }
                 }
             }
-            if (editing && !compact) {
+            if (!compact) {
                 Button(
                     onClick = submit, modifier = Modifier.align(Alignment.CenterHorizontally)
                         .padding(vertical = 10.dp).heightIn(min = 48.dp),
                     shape = CircleShape, colors = ButtonDefaults.buttonColors(containerColor = accent, contentColor = if (picker.dark) Color.Black else Color.White),
                 ) {
-                    Text("Найти", fontWeight = FontWeight.SemiBold)
+                    CardIcon(Glyph.Map, LocalContentColor.current, Modifier.size(18.dp))
+                    Spacer(Modifier.width(10.dp))
+                    Text("На карте", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
