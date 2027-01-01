@@ -40,11 +40,17 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 ## Map controls
 
-Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. Search, bookmarks, map layers and location are previews in this build.
+Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. The bookmark list, map layers and location are previews in this build.
 
 Tap the settings button at the right end of the bottom bar to open the settings sheet. View the installed region and data date, toggle zoom buttons, manage personalization or open the source and licence links. Back returns to the list of sections. Swipe down to dismiss the sheet. Options marked “Скоро” are previews.
 
 The [OpenStreetMap credit](https://www.openstreetmap.org/copyright) appears at startup and fades after five seconds or when selecting an object. Map data and licence information remain available in Settings, following the [OSMF guidelines for interactive maps](https://osmfoundation.org/wiki/Licence/Attribution_Guidelines#Interactive_maps).
+
+## Search
+
+Tap the bottom search bar to open full-screen search. Choose a category, swipe to History or type at least two letters or digits. Results use the current map center and local personalization settings. Select a place to open its card. The search button on the keyboard confirms a query and hides the keyboard.
+
+History keeps the latest 100 confirmed queries and selected places on this device. Each region shows its own entries; selecting a previous query runs it again at the current map center. Remove an entry with its × button. Settings → Search and personalization lets you pause recording or clear history across all regions without changing bookmarks or familiarity scores.
 
 ## Selecting objects
 

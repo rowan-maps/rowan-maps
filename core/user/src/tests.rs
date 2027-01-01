@@ -138,6 +138,65 @@ fn profile_tracks_preferences_decay_and_changes_from_another_handle() -> Result<
 }
 
 #[test]
+fn history_remembers_only_the_latest_choice_in_each_region() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("user.sqlite");
+    let mut store = UserData::open(&path)?;
+    store.remember_query("spb", "  ПЯТЁРОЧКА ", 10)?;
+    store.remember_place("spb", id(), 11)?;
+    store.remember_query("spb", "пятерочка", 12)?;
+    store.remember_query("other", "пятерочка", 13)?;
+    store.remember_place("spb", id(), 14)?;
+    drop(store);
+    let store = UserData::open(path)?;
+    let entries = store.history("spb")?;
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[0].feature_id, Some(id()));
+    assert_eq!(entries[0].timestamp, 14);
+    assert_eq!(entries[1].query.as_deref(), Some("пятерочка"));
+    store.remove_history(entries[1].id)?;
+    assert_eq!(store.history("spb")?.len(), 1);
+    assert_eq!(store.history("other")?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn history_has_a_separate_switch_and_clear_action() -> Result<()> {
+    let mut store = UserData::open(":memory:")?;
+    store.set_bookmark(id(), true)?;
+    store.record(id(), Contact, 0)?;
+    store.remember_query("spb", "кафе", 1)?;
+    store.set_history_enabled(false)?;
+    store.remember_place("spb", id(), 2)?;
+    store.remember_query("spb", "аптека", 3)?;
+    assert_eq!(store.history("spb")?.len(), 1);
+    store.clear_history()?;
+    assert!(store.history("spb")?.is_empty());
+    assert_eq!(store.bookmarks()?, [id()]);
+    assert_eq!(store.familiarity(id(), 0)?, 2.0);
+    store.set_history_enabled(true)?;
+    store.set_enabled(false)?;
+    store.remember_place("spb", id(), 4)?;
+    store.clear_statistics()?;
+    assert_eq!(store.history("spb")?.len(), 1);
+    Ok(())
+}
+
+#[test]
+fn history_is_bounded_even_with_identical_timestamps() -> Result<()> {
+    let mut store = UserData::open(":memory:")?;
+    for i in 0..110 {
+        store.remember_query("spb", &format!("кафе {i}"), 123)?;
+    }
+    store.remember_query("spb", "  ", 124)?;
+    let entries = store.history("spb")?;
+    assert_eq!(entries.len(), 100);
+    assert_eq!(entries[0].query.as_deref(), Some("кафе 109"));
+    assert_eq!(entries.last().unwrap().query.as_deref(), Some("кафе 10"));
+    Ok(())
+}
+
+#[test]
 fn unknown_versions_are_not_overwritten() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let path = dir.path().join("user.sqlite");

@@ -186,7 +186,9 @@ private fun Toggle(title: String, checked: Boolean?, accent: Color, onChange: (B
 @Composable
 private fun SearchSettings(accent: Color, surface: Color) {
     val enabled by UserData.enabled.collectAsState()
+    val historyEnabled by UserData.historyEnabled.collectAsState()
     var confirming by rememberSaveable { mutableStateOf(false) }
+    var clearingHistory by rememberSaveable { mutableStateOf(false) }
     val ink = LocalContentColor.current
     Toggle("Запоминать знакомые места", enabled, accent, UserData::setEnabled)
     Text(
@@ -197,7 +199,15 @@ private fun SearchSettings(accent: Color, surface: Color) {
     TextButton(onClick = { confirming = true }, enabled = enabled != null, modifier = Modifier.padding(horizontal = 14.dp)) {
         Text("Очистить статистику", color = accent)
     }
-    PreviewSetting("История поиска")
+    HorizontalDivider(Modifier.padding(horizontal = 22.dp, vertical = 8.dp), color = ink.copy(alpha = 0.1f))
+    Toggle("Сохранять историю поиска", historyEnabled, accent, UserData::setHistoryEnabled)
+    Text("На устройстве сохраняются последние 100 выбранных мест и подтверждённых запросов.",
+        Modifier.padding(horizontal = 22.dp), fontSize = 14.sp, color = ink.copy(alpha = 0.7f))
+    TextButton(onClick = { clearingHistory = true }, enabled = historyEnabled != null,
+        modifier = Modifier.padding(horizontal = 14.dp)) {
+        Text("Очистить историю поиска", color = accent)
+    }
+    if (clearingHistory) ClearHistoryDialog(surface, ink, accent) { clearingHistory = false }
     if (confirming) {
         AlertDialog(
             onDismissRequest = { confirming = false },
@@ -213,4 +223,21 @@ private fun SearchSettings(accent: Color, surface: Color) {
             },
         )
     }
+}
+
+@Composable
+internal fun ClearHistoryDialog(surface: Color, ink: Color, accent: Color, close: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = close,
+        containerColor = surface, titleContentColor = ink, textContentColor = ink,
+        title = { Text("Очистить историю поиска?") },
+        text = { Text("Запросы и выбранные места исчезнут из истории всех регионов. Закладки и статистика сохранятся.") },
+        dismissButton = { TextButton(onClick = close) { Text("Отмена", color = ink) } },
+        confirmButton = {
+            TextButton(onClick = {
+                UserData.clearHistory()
+                close()
+            }) { Text("Удалить", color = accent) }
+        },
+    )
 }

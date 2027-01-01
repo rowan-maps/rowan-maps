@@ -33,7 +33,7 @@ import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.maps.MapLibreMap
 
 @Composable
-internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boolean) {
+internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boolean, onSearch: () -> Unit) {
     val map = picker?.map
     val context = LocalContext.current
     val preferences = remember { context.getSharedPreferences("controls", Context.MODE_PRIVATE) }
@@ -81,7 +81,7 @@ internal fun MapControls(picker: MapSelection?, dark: Boolean, showCredit: Boole
             Row(Modifier.padding(end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f).fillMaxHeight()
-                        .clickable(role = Role.Button) { preview("Поиск") }
+                        .clickable(enabled = picker != null, role = Role.Button, onClick = onSearch)
                         .padding(start = 18.dp, end = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {

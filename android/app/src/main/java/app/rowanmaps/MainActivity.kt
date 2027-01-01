@@ -45,6 +45,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var mapView: MapView
     private var message by mutableStateOf<String?>(null)
     private var selection by mutableStateOf<MapSelection?>(null)
+    private var mapLoaded by mutableStateOf(false)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -81,6 +82,7 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             var showCredit by rememberSaveable { mutableStateOf(true) }
+            var searching by rememberSaveable { mutableStateOf(false) }
             val accessibility = LocalAccessibilityManager.current
             val picker = selection
             // OSMF allows startup attribution to fade after five seconds or
@@ -102,8 +104,15 @@ class MainActivity : ComponentActivity() {
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
                 picker?.let { SelectionOverlay(it) }
-                if (picker?.selected == null) {
-                    MapControls(picker, theme == "dark", showCredit)
+                // A restored search can precede MapLibre's sprite atlas after
+                // rotation. Wait for the map before caching category icons.
+                if (searching && picker != null && mapLoaded) {
+                    SearchScreen(picker) { searching = false }
+                } else if (picker?.selected == null) {
+                    MapControls(picker, theme == "dark", showCredit) {
+                        picker?.clear()
+                        searching = true
+                    }
                 }
                 message?.let {
                     BasicText(
@@ -154,6 +163,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         mapView.addOnDidFinishLoadingMapListener {
+            mapLoaded = true
             if (message == null) lifecycleScope.launch(Dispatchers.IO) { region.confirmInstall() }
         }
         map.setStyle(Style.Builder().fromJson(region.style)) { style ->

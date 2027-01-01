@@ -16,6 +16,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression as Expr
@@ -175,10 +176,26 @@ internal class MapSelection(
             Log.e("RowanMaps", "Cannot read ${hit.source}/${hit.tileId}", error)
             null
         } ?: return null
+        return selectionFor(hit, feature)
+    }
+
+    fun markerIcon(category: String): Bitmap? =
+        region.markers.optJSONObject(category)?.let { style.getImage(it.getString("icon")) }
+
+    private fun selectionFor(hit: Hit, feature: FeatureInfo): Selection {
         val category = feature.place?.categories?.firstOrNull()?.takeIf { hit.shape == Shape.POINT }
         val marker = category?.let(region.markers::optJSONObject)
         val color = marker?.getString(if (dark) "dark" else "light") ?: accent
-        return Selection(hit, feature, color.toColorInt(), marker?.let { style.getImage(it.getString("icon")) })
+        return Selection(hit, feature, color.toColorInt(), category?.let(::markerIcon))
+    }
+
+    fun openPlace(feature: FeatureInfo) {
+        val position = feature.place?.position ?: return
+        val point = LatLng(position.latE7 / 1e7, position.lonE7 / 1e7)
+        val hit = Hit(feature.featureId, "places", Shape.POINT, point, null)
+        clear()
+        map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, maxOf(16.0, map.cameraPosition.zoom)))
+        show(selectionFor(hit, feature))
     }
 
     fun select(option: Selection) {
