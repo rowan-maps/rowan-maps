@@ -9,6 +9,7 @@ import app.rowanmaps.core.Coordinates
 import app.rowanmaps.core.SearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
@@ -43,6 +44,13 @@ internal fun markerIcons(points: DoubleArray, density: Float): BooleanArray {
     return icons
 }
 
+internal data class MarkerWindow(
+    val visibleAndBuffer: List<SearchResult>,
+    val next: List<SearchResult>,
+    val scale: Float,
+    val camera: CameraPosition,
+)
+
 internal class SearchMarkers(
     private val style: Style,
     private val map: MapLibreMap,
@@ -53,10 +61,12 @@ internal class SearchMarkers(
 ) {
     private val source = "search-results"
     private val symbols = "result-icons"
+    private val labels = "result-labels"
     private val circles = "result-circles"
     private val building = "search-building"
     private var results = emptyList<SearchResult>()
     private var data: GeoJsonSource? = null
+    private var prepared: Pair<MarkerWindow, FeatureCollection>? = null
     val active get() = data != null
 
     private fun screenPoints(rows: List<SearchResult>): DoubleArray {
@@ -69,26 +79,49 @@ internal class SearchMarkers(
         }
     }
 
-    suspend fun show(rows: List<SearchResult>) {
+    private suspend fun collection(rows: List<SearchResult>, scale: Float): FeatureCollection {
         val points = screenPoints(rows)
-        val collection = withContext(Dispatchers.Default) {
-            val icons = markerIcons(points, density)
+        return withContext(Dispatchers.Default) {
+            val icons = markerIcons(points, density * scale)
             FeatureCollection.fromFeatures(rows.mapIndexed { index, row ->
                 val point = row.position.latLng()
                 Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
                     val marker = region.markers.optJSONObject(row.category)
                     addStringProperty("color", marker?.getString(if (dark) "dark" else "light") ?: "#40536a")
-                    if (icons[index]) addStringProperty("icon", marker?.getString("icon") ?: building)
+                    if (icons[index]) {
+                        addStringProperty("icon", marker?.getString("icon") ?: building)
+                        addStringProperty("category", row.category)
+                        addStringProperty("feature_id", row.featureId.toString())
+                        row.name?.takeIf { it.isNotBlank() }?.let { addStringProperty("name", it) }
+                    }
                 }
             })
         }
+    }
+
+    suspend fun show(window: MarkerWindow) {
+        prepared = null
+        val rows = window.visibleAndBuffer
+        val current = collection(rows, 1f)
         results = rows
-        // Keep both layers attached through zoom changes. Recreating the
+        // Keep the layers attached through zoom changes. Recreating the
         // style layers resets MapLibre's symbol placement and fade state.
-        data?.let {
-            it.setGeoJson(collection)
-            return
+        val source = data
+        if (source == null) attach(current) else source.setGeoJson(current)
+        if (window.scale > 1f) {
+            prepared = window to collection(window.next, window.scale)
         }
+    }
+
+    fun zoomOut() {
+        val (window, collection) = prepared ?: return
+        prepared = null
+        if (window.camera != map.cameraPosition) return
+        results = window.next
+        data?.setGeoJson(collection)
+    }
+
+    private fun attach(collection: FeatureCollection) {
         if (style.getImage(building) == null) {
             // A search-only building has no sprite in the POI atlas.
             val bitmap = createBitmap(76, 76)
@@ -113,17 +146,30 @@ internal class SearchMarkers(
             circleRadius(4.5f), circleColor(Expr.get("color")),
             circleStrokeWidth(1.5f), circleStrokeColor(if (dark) Color.DKGRAY else Color.WHITE),
         ))
+        // Reserve icon space before placing labels. The GeoJSON already
+        // follows relevance order; a unique sort key per label breaks batching.
+        style.addLayer(SymbolLayer(labels, source).withFilter(Expr.has("name")).withProperties(
+            symbolZOrder(Property.SYMBOL_Z_ORDER_SOURCE),
+            textField(Expr.get("name")),
+            textFont(arrayOf("OpenSans")), textSize(12.5f), textMaxWidth(8f),
+            textVariableAnchor(arrayOf("left", "right", "top", "bottom")),
+            textRadialOffset(1.55f), textPadding(3f),
+            textColor(places.textColor.expression ?: Expr.literal(if (dark) "#edf2fa" else "#202939")),
+            places.textHaloColor, places.textHaloWidth,
+        ))
         style.addLayer(SymbolLayer(symbols, source).withFilter(Expr.has("icon")).withProperties(
             iconImage(Expr.get("icon")), iconSize(1.55f),
-            iconAllowOverlap(true), iconIgnorePlacement(true),
+            iconAllowOverlap(true), iconIgnorePlacement(false), iconPadding(1f),
         ))
     }
 
     fun hide() {
+        prepared = null
         data = null
         results = emptyList()
         if (!style.isFullyLoaded) return
         style.removeLayer(symbols)
+        style.removeLayer(labels)
         style.removeLayer(circles)
         style.removeSource(source)
         places.setProperties(visibility(Property.VISIBLE))
@@ -133,6 +179,10 @@ internal class SearchMarkers(
     fun hit(location: LatLng): Long? {
         val projection = map.projection
         val tap = projection.toScreenLocation(location)
+        // Rendered symbol hit testing includes the actual label bounds,
+        // including when MapLibre moves the text to the other side.
+        map.queryRenderedFeatures(tap, symbols, labels).firstOrNull()
+            ?.getStringProperty("feature_id")?.toLongOrNull()?.let { return it }
         val points = screenPoints(results)
         var best = 23.0 * density
         var result: Long? = null

@@ -48,7 +48,7 @@ import org.maplibre.android.maps.MapLibreMap
 import kotlin.math.roundToInt
 
 @Composable
-internal fun SelectionOverlay(picker: MapSelection) {
+internal fun SelectionOverlay(picker: MapSelection, searching: Boolean, close: () -> Unit) {
     val selected = picker.selected
     val surface = if (picker.dark) Color(0xff202939) else Color.White
     val ink = if (picker.dark) Color(0xffedf2fa) else Color(0xff202939)
@@ -69,7 +69,7 @@ internal fun SelectionOverlay(picker: MapSelection) {
                 val progress by transition.animateFloat({ tween(210) }, label = "Pin growth") {
                     if (it == EnterExitState.Visible) 1f else 0f
                 }
-                Pin(picker, point, progress, surface, ink)
+                Pin(picker, point, progress, surface, ink, close)
             }
         }
         if (selected != null) key(selected, picker.showingList) {
@@ -80,7 +80,7 @@ internal fun SelectionOverlay(picker: MapSelection) {
             val top = WindowInsets.safeDrawing.getTop(density)
             val pin = selected.hit.shape == Shape.POINT
             LaunchedEffect(selected, panelHeight, height, width, top) {
-                if (panelHeight == 0) return@LaunchedEffect
+                if (panelHeight == 0 || selected.keepCamera) return@LaunchedEffect
                 val map = picker.map
                 val p = map.projection.toScreenLocation(selected.anchor)
                 val margin = with(density) { (if (pin) 21.dp else 12.dp).toPx() }
@@ -98,7 +98,7 @@ internal fun SelectionOverlay(picker: MapSelection) {
             if (picker.showingList) {
                 ObjectList(picker, surface, ink, listScroll) { panelHeight = it }
             } else {
-                ObjectCard(picker, selected, surface, ink) { panelHeight = it }
+                ObjectCard(picker, selected, surface, ink, searching, close) { panelHeight = it }
             }
         }
     }
@@ -166,7 +166,7 @@ private fun ObjectLabel(option: Selection, ink: Color, modifier: Modifier) {
 }
 
 @Composable
-private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface: Color, ink: Color) {
+private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface: Color, ink: Color, onClose: () -> Unit) {
     val map = picker.map
     val anchor = point.anchor
     // Long-pressing the active pin changes the panel, not the marker. Keep
@@ -185,7 +185,7 @@ private fun Pin(picker: MapSelection, point: Selection, progress: Float, surface
     }
     val color = Color(point.color)
     val gestures = Modifier.combinedClickable(
-        onClick = picker::clear,
+        onClick = onClose,
         onLongClickLabel = "Все объекты в этой точке",
         onLongClick = { picker.longPress(anchor) },
     )

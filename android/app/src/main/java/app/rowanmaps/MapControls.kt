@@ -117,6 +117,7 @@ internal fun CameraControls(
     modifier: Modifier,
     onLayers: (() -> Unit)? = null,
     onLocate: (() -> Unit)? = null,
+    beforeZoomOut: () -> Unit = {},
 ) {
     var bearing by remember(map) { mutableFloatStateOf(map.cameraPosition.bearing.toFloat()) }
     val maxZoom = remember(map) { map.maxZoomLevel }
@@ -160,6 +161,7 @@ internal fun CameraControls(
                     }
                     Spacer(Modifier.size(26.dp, 1.dp).background(ink.copy(alpha = 0.13f)))
                     Control("Уменьшить масштаб", Glyph.Minus, ink, enabled = zoomOut) {
+                        beforeZoomOut()
                         map.easeCamera(CameraUpdateFactory.zoomBy(-1.0), 200)
                     }
                 }
