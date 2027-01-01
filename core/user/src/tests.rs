@@ -29,10 +29,10 @@ fn strongest_action_wins_and_repeated_views_do_not_extend_the_window() -> Result
     store.record(id(), View, 600)?;
     store.record(id(), Contact, 900)?;
     store.record(id(), Contact, 1799)?;
-    assert!((store.familiarity(id(), 1799)? - 4.0).abs() < 0.01);
+    assert!((store.familiarity(id(), 1799)? - 2.0).abs() < 0.01);
     store.record(id(), View, 1800)?;
     let second = store.familiarity(id(), 1800)?;
-    assert!(second > 4.4 && second < 4.6);
+    assert!(second > 2.4 && second < 2.6);
     store.record(id(), View, 86400)?;
     assert!(store.familiarity(id(), 86400)? > second + 0.8);
     Ok(())
@@ -45,7 +45,30 @@ fn contact_upgrades_a_discounted_view_only_once() -> Result<()> {
     store.record(id(), View, 3600)?;
     store.record(id(), Contact, 3601)?;
     store.record(id(), Contact, 3602)?;
-    assert!((store.familiarity(id(), 3602)? - 3.0).abs() < 0.01);
+    assert!((store.familiarity(id(), 3602)? - 2.0).abs() < 0.01);
+    Ok(())
+}
+
+#[test]
+fn upgrades_old_contacts_once_without_rewriting_previous_windows() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("user.sqlite");
+    let db = Connection::open(&path)?;
+    db.execute_batch(include_str!("schema.sql"))?;
+    db.execute_batch(
+        "INSERT INTO familiarity VALUES(4,7,100,4),(8,5,100,2),(12,3,100,1);
+                      INSERT INTO bookmarks VALUES(4)",
+    )?;
+    drop(db);
+    for _ in 0..2 {
+        let mut store = UserData::open(&path)?;
+        for (raw, expected) in [(4, 5.0), (8, 4.0), (12, 4.0)] {
+            let feature = FeatureId::from_raw(raw).unwrap();
+            store.record(feature, Contact, 100)?;
+            assert_eq!(store.familiarity(feature, 100)?, expected);
+        }
+        assert_eq!(store.bookmarks()?, [FeatureId::from_raw(4).unwrap()]);
+    }
     Ok(())
 }
 
@@ -80,6 +103,37 @@ fn disabling_stops_reads_and_writes_and_clearing_keeps_bookmarks() -> Result<()>
     store.clear_statistics()?;
     assert_eq!(store.familiarity(id(), 10)?, 0.0);
     assert_eq!(store.bookmarks()?, [id()]);
+    Ok(())
+}
+
+#[test]
+fn profile_tracks_preferences_decay_and_changes_from_another_handle() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("user.sqlite");
+    let mut store = UserData::open(&path)?;
+    let other = UserData::open(&path)?;
+    let saved = FeatureId::from_raw(8).unwrap();
+    assert_eq!(store.search_profile(0)?.signal(id()), 0.0);
+    store.record(id(), View, 0)?;
+    assert_eq!(store.search_profile(0)?.signal(id()), 0.0);
+    store.record(id(), Contact, 1)?;
+    let first = store.search_profile(1)?;
+    assert!((first.signal(id()) - 0.2).abs() < 0.001);
+    other.set_bookmark(saved, true)?;
+    let profile = store.search_profile(1)?;
+    assert!(profile.signal(saved) > profile.signal(id()));
+    assert_eq!(first.signal(saved), 0.0);
+    assert_eq!(store.search_profile(31 * DAY)?.signal(id()), 0.0);
+    store.set_bookmark(id(), true)?;
+    assert!(store.search_profile(1)?.signal(id()) > profile.signal(saved));
+    store.clear_statistics()?;
+    assert_eq!(store.search_profile(1)?.signal(id()), profile.signal(saved));
+    store.set_enabled(false)?;
+    assert_eq!(store.search_profile(1)?.signal(saved), 0.0);
+    store.set_enabled(true)?;
+    store.set_bookmark(id(), false)?;
+    assert_eq!(store.search_profile(1)?.signal(id()), 0.0);
+    assert!(store.search_profile(1)?.signal(saved) > 0.0);
     Ok(())
 }
 

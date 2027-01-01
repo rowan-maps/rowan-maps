@@ -4,13 +4,16 @@ use rowan_features::FeatureId;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
+mod profile;
+pub use profile::SearchProfile;
+
 #[cfg(test)]
 mod tests;
 
 const WINDOW: i64 = 30 * 60;
 const DAY: i64 = 86400;
 const VIEW_WEIGHT: f64 = 1.0;
-const CONTACT_WEIGHT: f64 = 4.0;
+const CONTACT_WEIGHT: f64 = 2.0;
 
 pub enum Interaction {
     View,
@@ -19,6 +22,7 @@ pub enum Interaction {
 
 pub struct UserData {
     db: Connection,
+    profile: Option<profile::CachedProfile>,
 }
 
 fn decay(score: f64, elapsed: i64) -> f64 {
@@ -37,13 +41,18 @@ impl UserData {
     pub fn open(path: impl AsRef<Path>) -> Result<Self> {
         let mut db = Connection::open(path)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? {
-            0 => tx.execute_batch(include_str!("schema.sql"))?,
-            1 => (),
-            version => bail!("unsupported user database version {version}"),
+        let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
+        if !(0..=2).contains(&version) {
+            bail!("unsupported user database version {version}");
+        }
+        if version == 0 {
+            tx.execute_batch(include_str!("schema.sql"))?;
+        }
+        if version < 2 {
+            tx.execute_batch(include_str!("migrate_v2.sql"))?;
         }
         tx.commit()?;
-        Ok(Self { db })
+        Ok(Self { db, profile: None })
     }
 
     /// Commit the marker with the import. The caller can safely retry if
@@ -112,31 +121,32 @@ impl UserData {
         }
         let previous = tx
             .query_row(
-                "SELECT score, window_start, weight FROM familiarity WHERE feature_id=?",
+                "SELECT score, window_start, weight, contact FROM familiarity WHERE feature_id=?",
                 [id.raw()],
                 |row| {
                     Ok((
                         row.get::<_, f64>(0)?,
                         row.get::<_, i64>(1)?,
                         row.get::<_, f64>(2)?,
+                        row.get::<_, bool>(3)?,
                     ))
                 },
             )
             .optional()?;
+        let contact = matches!(action, Interaction::Contact);
         let mut weight = match action {
             Interaction::View => VIEW_WEIGHT,
             Interaction::Contact => CONTACT_WEIGHT,
         };
         let mut score = 0.0;
-        if let Some((old, start, last_weight)) = previous {
+        if let Some((old, start, last_weight, was_contact)) = previous {
             let elapsed = now.saturating_sub(start);
             if elapsed < WINDOW {
-                // A contact is stronger than a view even at half weight.
                 // Keep the original window's day discount and timestamp.
-                if matches!(action, Interaction::Contact) && last_weight <= VIEW_WEIGHT {
+                if contact && !was_contact {
                     let upgraded = last_weight * CONTACT_WEIGHT / VIEW_WEIGHT;
                     tx.execute(
-                        "UPDATE familiarity SET score=score-weight+?1, weight=?1 WHERE feature_id=?2",
+                        "UPDATE familiarity SET score=score-weight+?1, weight=?1, contact=1 WHERE feature_id=?2",
                         params![upgraded, id.raw()],
                     )?;
                     tx.commit()?;
@@ -150,8 +160,9 @@ impl UserData {
             }
         }
         tx.execute(
-            "INSERT OR REPLACE INTO familiarity(feature_id,score,window_start,weight) VALUES (?,?,?,?)",
-            params![id.raw(),score+weight,now,weight],
+            "INSERT OR REPLACE INTO familiarity(feature_id,score,window_start,weight,contact)
+             VALUES (?,?,?,?,?)",
+            params![id.raw(), score + weight, now, weight, contact],
         )?;
         tx.commit()?;
         Ok(())

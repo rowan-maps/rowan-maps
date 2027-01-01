@@ -2,8 +2,11 @@ package app.rowanmaps
 
 import android.content.Context
 import android.net.Uri
+import app.rowanmaps.core.Coordinates
 import app.rowanmaps.core.FeatureInfo
 import app.rowanmaps.core.NativeRegion
+import app.rowanmaps.core.NativeUserData
+import app.rowanmaps.core.SearchResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -19,6 +22,15 @@ internal class Region(
     private val directory: File,
     private val reader: NativeRegion,
 ) : Closeable {
+    suspend fun search(query: String, center: Coordinates, limit: Int): List<SearchResult> =
+        search(query, center, limit, UserData.current())
+
+    suspend fun search(query: String, center: Coordinates, limit: Int, user: NativeUserData?): List<SearchResult> =
+        withContext(Dispatchers.IO) {
+            require(limit >= 0)
+            reader.search(query, center, limit.toUInt(), user)
+        }
+
     suspend fun lookup(featureId: Long): FeatureInfo? = withContext(Dispatchers.IO) {
         reader.lookup(featureId)
     }

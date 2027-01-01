@@ -107,6 +107,10 @@ cargo run --locked --release -p rowan-region --example search -- data/ru-saint-p
 
 The reader ranks name matches by text quality and category importance, then by great-circle distance from `center` and feature ID. The result limit applies after ranking. Multiple aliases and categories of the same feature yield a single hit. Pass the current map center as `rowan_features::Position` and use the returned `feature_id` with `Region::lookup` for details.
 
+For personalized results, pass `&user.search_profile(now)?` to `Region::search_with_profile(query, center, limit, profile)` on each search (`now` is Unix time in seconds). The user store caches a sorted snapshot and refreshes it after writes or an hour of decay. Disabling personalization returns an empty profile, including for bookmarks. `Region::search` always runs without a profile.
+
+Bookmarks and repeated interactions reduce the ranking distance of nearby matches within a relevance tier, including spelling alternatives. One card view alone has no effect. The [distance adjustment](../../core/region/src/search/ranking.rs) fades with distance and depends on the category. For example, it discounts pharmacies by at most 80 meters and never discounts benches. The displayed distance is always measured from the map center.
+
 ## SQLite format
 
 The [schema](src/sqlite/schema.sql) uses `application_id = 0x52574E50` (`RWNP`) and `user_version = 2`. Regenerate version 1 databases from the source PBF: the old catalog lacks non-place features. Open the completed file read-only. The compiler builds a temporary database beside the destination, compacts it and checks integrity and foreign keys before replacing the output.

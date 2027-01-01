@@ -24,7 +24,7 @@ class UserDataTest {
                 store.setBookmark(8, true)
                 store.record(8, UserAction.VIEW, 100)
                 store.record(8, UserAction.CONTACT, 101)
-                assertEquals(4.0, store.familiarity(8, 102), 0.001)
+                assertEquals(2.0, store.familiarity(8, 102), 0.001)
                 store.setPersonalizationEnabled(false)
             }
             // Simulate process death after the database commit but before cleanup.
