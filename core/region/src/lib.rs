@@ -33,6 +33,7 @@ pub struct Region {
     manifest: Manifest,
     db: Connection,
     decoder: TagDecoder,
+    search_words: Option<fst::Set<Vec<u8>>>,
 }
 
 #[derive(Debug)]
@@ -89,6 +90,7 @@ impl Region {
             manifest,
             db,
             decoder,
+            search_words: None,
         })
     }
 

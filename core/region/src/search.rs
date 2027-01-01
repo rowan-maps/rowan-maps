@@ -11,6 +11,8 @@ use std::{
 type Rank = (Reverse<i32>, u32, i64);
 
 mod categories;
+mod corrections;
+mod ranking;
 #[cfg(test)]
 mod tests;
 
@@ -29,6 +31,8 @@ pub struct SearchHit {
 impl Region {
     /// Search offline by name, category, or both. A complete category phrase
     /// may precede or follow the name. The literal name is always searched too.
+    /// Spelling, keyboard layout and transliteration alternatives can fill
+    /// the list but never displace the first literal result.
     /// Queries with fewer than two letters or digits return no results.
     /// `center` is the map center in degrees × 10⁷.
     pub fn search(
@@ -37,24 +41,24 @@ impl Region {
         center: Position,
         limit: usize,
     ) -> Result<Vec<SearchHit>> {
-        search(&mut self.db, query, center, limit)
+        search(&mut self.db, &mut self.search_words, query, center, limit)
     }
 }
 
 fn search(
     db: &mut Connection,
+    dictionary: &mut Option<fst::Set<Vec<u8>>>,
     query: &str,
     center: Position,
     limit: usize,
 ) -> Result<Vec<SearchHit>> {
     let query = search_key(query);
-    if limit == 0
-        || query
-            .chars()
-            .filter(|c| c.is_alphanumeric())
-            .nth(1)
-            .is_none()
-    {
+    let length = query
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .take(4)
+        .count();
+    if limit == 0 || length < 2 {
         return Ok(Vec::new());
     }
     ensure!(
@@ -62,11 +66,39 @@ fn search(
             && (-1_800_000_000..=1_800_000_000).contains(&center.lon_e7),
         "invalid search center"
     );
-    let terms = search_words(&query).collect::<Vec<_>>();
     if !db.table_exists(None, c"search_fts")? {
         let savepoint = db.savepoint()?;
         format::build_name_index(&savepoint)?;
         savepoint.commit()?;
+    }
+    // The top-five quota must not depend on the caller's display limit.
+    let branch_limit = limit.max(5);
+    let original = literal(db, &query, center, branch_limit)?;
+    let exact = original
+        .first()
+        .is_some_and(|(score, hit)| *score == CATEGORY_SCORE || hit.matched_key == query);
+    if !original.is_empty() && (limit == 1 || length < 4 || (exact && original.len() >= limit)) {
+        return Ok(original
+            .into_iter()
+            .take(limit)
+            .map(|(_, hit)| hit)
+            .collect());
+    }
+    let mut alternatives = Vec::new();
+    for (alternative, penalty) in corrections::generate(db, dictionary, &query)? {
+        let hits = literal(db, &alternative, center, branch_limit)?;
+        alternatives.push((penalty, hits));
+    }
+    Ok(ranking::merge(original, alternatives, exact, limit))
+}
+
+const CATEGORY_SCORE: i32 = 500;
+type Scored = (i32, SearchHit);
+
+fn literal(db: &Connection, query: &str, center: Position, limit: usize) -> Result<Vec<Scored>> {
+    let terms = search_words(query).collect::<Vec<_>>();
+    if terms.is_empty() {
+        return Ok(Vec::new());
     }
     let intent = categories::split(&terms);
     let mut results = Results {
@@ -91,7 +123,7 @@ fn search(
     )?;
     results.collect(
         names.query(params![expression(&terms), rusqlite::types::Null])?,
-        &query,
+        query,
         &terms,
         false,
     )?;
@@ -107,7 +139,7 @@ fn search(
                  FROM extra_categories e JOIN places p ON p.id=e.place_id
                  WHERE e.category IN wanted",
             )?;
-            results.collect(nearby.query([wanted])?, &query, rest, true)?;
+            results.collect(nearby.query([wanted])?, query, rest, true)?;
         } else {
             results.collect(
                 names.query(params![expression(rest), wanted])?,
@@ -117,7 +149,11 @@ fn search(
             )?;
         }
     }
-    Ok(results.best.into_values().collect())
+    Ok(results
+        .best
+        .into_iter()
+        .map(|((Reverse(score), _, _), hit)| (score, hit))
+        .collect())
 }
 
 fn expression(terms: &[&str]) -> String {
@@ -166,7 +202,7 @@ impl Results {
                 relevance(query, terms, key, name, category)
             } else if terms.is_empty() {
                 // All category hits precede incidental name matches and tie on score.
-                500
+                CATEGORY_SCORE
             } else {
                 // Preserve full landmark names (340+). Within a category a bank
                 // operator or brand counts as much as the primary name.

@@ -1,6 +1,15 @@
 use super::*;
 use rusqlite::params;
 
+fn search(
+    db: &mut Connection,
+    query: &str,
+    center: Position,
+    limit: usize,
+) -> Result<Vec<SearchHit>> {
+    super::search(db, &mut None, query, center, limit)
+}
+
 const CENTER: Position = Position {
     lon_e7: 303_300_000,
     lat_e7: 599_300_000,
@@ -298,7 +307,116 @@ fn category_words_remain_searchable_as_names() -> Result<()> {
     let mut ids = hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>();
     ids.sort_unstable();
     assert_eq!(ids, [4, 8, 12]);
-    assert!(search(&mut db, "аптекам", CENTER, 10)?.is_empty());
+    assert!(literal(&db, "аптекам", CENTER, 10)?.is_empty());
+    assert!(search(&mut db, "аптекаммм", CENTER, 10)?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn transliterate_overlapping_vowels_and_reuse_the_regional_dictionary() -> Result<()> {
+    let mut db = fixture()?;
+    add(
+        &db,
+        4,
+        "Петропавловская крепость",
+        "castle",
+        CENTER.lon_e7,
+        &[],
+    )?;
+    add(&db, 8, "Россия", "hotel", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    let mut dictionary = None;
+    super::search(&mut db, &mut dictionary, "пет", CENTER, 5)?;
+    assert!(dictionary.is_none());
+    for (query, id) in [("petropavlovskaya krepost", 4), ("rossiya", 8)] {
+        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 5)?;
+        assert_eq!(
+            hits.first().map(|hit| hit.feature_id.raw()),
+            Some(id),
+            "{query}"
+        );
+        assert!(dictionary.is_some());
+    }
+    Ok(())
+}
+
+#[test]
+fn correct_names_prefixes_categories_and_keyboard_layouts() -> Result<()> {
+    let mut db = fixture()?;
+    add(
+        &db,
+        4,
+        "Государственный Эрмитаж",
+        "museum",
+        CENTER.lon_e7,
+        &[],
+    )?;
+    add(&db, 8, "Пятёрочка", "supermarket", CENTER.lon_e7, &[])?;
+    add(&db, 12, "Здоровье", "pharmacy", CENTER.lon_e7, &[])?;
+    add(&db, 16, "Coffee", "cafe", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    for (q, id) in [
+        ("эрметаж", 4),
+        ("эрмтиаж", 4),
+        ("гос эрмти", 4),
+        ("ermitazh", 4),
+        ("hermitazh", 4),
+        ("'HVBNF;", 4),
+        ("pyaterochka", 8),
+        ("аптекаа", 12),
+        ("апткеа здор", 12),
+        ("сщаауу", 16),
+    ] {
+        let hits = search(&mut db, q, CENTER, 5)?;
+        assert_eq!(hits.first().map(|h| h.feature_id.raw()), Some(id), "{q}");
+    }
+    Ok(())
+}
+
+#[test]
+fn mix_alternatives_without_displacing_the_first_or_exact_hits() -> Result<()> {
+    let mut db = fixture()?;
+    for n in 1..=6 {
+        add(
+            &db,
+            n * 4,
+            "Apteka.ru",
+            "pharmacy",
+            CENTER.lon_e7 + n as i32 * 100_000,
+            &[],
+        )?;
+    }
+    add(&db, 28, "Здоровье", "pharmacy", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    for (q, expected) in [
+        ("apteka", vec![4, 28, 8, 12, 16, 20, 24]),
+        ("apt", vec![4, 8, 12, 16, 20, 24]),
+        ("аптека", vec![28, 4, 8, 12, 16, 20, 24]),
+    ] {
+        for limit in 1..=8 {
+            let hits = search(&mut db, q, CENTER, limit)?;
+            assert_eq!(
+                hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>(),
+                expected[..limit.min(expected.len())],
+                "{q} limit {limit}"
+            );
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn exact_primary_name_keeps_all_literal_matches_ahead_of_corrections() -> Result<()> {
+    let mut db = fixture()?;
+    add(&db, 4, "Sever", "hotel", CENTER.lon_e7 + 100_000, &[])?;
+    add(&db, 8, "Sever Nord", "hotel", CENTER.lon_e7 + 200_000, &[])?;
+    add(&db, 12, "Север", "cafe", CENTER.lon_e7, &[])?;
+    format::build_name_index(&db)?;
+    let hits = search(&mut db, "sever", CENTER, 3)?;
+    assert_eq!(
+        hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>(),
+        [4, 8, 12]
+    );
     Ok(())
 }
 

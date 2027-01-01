@@ -87,6 +87,10 @@ static ALIASES: LazyLock<HashMap<&str, Categories>> = LazyLock::new(|| {
     aliases
 });
 
+pub(super) fn phrases() -> impl Iterator<Item = &'static str> {
+    ALIASES.keys().copied()
+}
+
 /// Prefer the longest complete phrase at either edge: "bike parking"
 /// is not a request for a car park named "bike".
 pub(super) fn split<'a>(terms: &'a [&str]) -> Option<(Categories, &'a [&'a str])> {
