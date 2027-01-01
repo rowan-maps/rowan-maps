@@ -10,6 +10,7 @@ import androidx.core.graphics.toColorInt
 import app.rowanmaps.core.ElementType
 import app.rowanmaps.core.FeatureInfo
 import app.rowanmaps.core.Geometry
+import app.rowanmaps.core.SearchResult
 import app.rowanmaps.core.osmFeatureId
 import com.google.gson.JsonObject
 import kotlinx.coroutines.CancellationException
@@ -38,6 +39,7 @@ internal data class Hit(
     val shape: Shape,
     val anchor: LatLng,
     val osmType: ElementType?,
+    val streetName: String? = null,
 )
 
 private fun priority(source: String) = when (source) {
@@ -128,10 +130,11 @@ internal class MapSelection(
     fun tap(location: LatLng): Boolean {
         if (!searchMarkers.active) return pick(location, inspectAll = false)
         request?.cancel()
-        val id = searchMarkers.hit(location) ?: return true
+        val result = searchMarkers.hit(location) ?: return true
+        val id = result.featureId
         request = scope.launch {
             try {
-                region.lookup(id)?.let { openPlace(it, fromMarker = true) }
+                region.lookup(id)?.let { openPlace(it, result, fromMarker = true) }
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -221,15 +224,20 @@ internal class MapSelection(
         return Selection(hit, feature, color.toColorInt(), category?.let(::markerIcon), centerAboveCard, keepCamera)
     }
 
-    fun openPlace(feature: FeatureInfo, fromMarker: Boolean = false) {
-        val place = feature.place ?: return
-        val position = place.position
-        val point = LatLng(position.latE7 / 1e7, position.lonE7 / 1e7)
+    fun openPlace(feature: FeatureInfo, result: SearchResult? = null, fromMarker: Boolean = false) {
+        val point = (result?.position ?: feature.place?.position)?.latLng() ?: return
+        val address = result?.address
+        val street = address != null && address.number == null
         // Search-only buildings have no POI tile. Select their basemap
         // geometry using its unpacked OSM identity, just as a map tap does.
-        val building = place.categories.firstOrNull() == "building" && feature.geometryType == Geometry.AREA
-        val hit = if (building) {
+        val building = feature.geometryType == Geometry.AREA && (feature.place?.categories?.firstOrNull() == "building" ||
+            (address != null && feature.tags["building"]?.let { it != "no" } == true))
+        val hit = if (street) {
+            Hit(feature.osmId, "street_labels", Shape.LINE, point, feature.osmType, address.street)
+        } else if (building) {
             Hit(feature.osmId, "buildings", Shape.AREA, point, feature.osmType)
+        } else if (address != null) {
+            Hit(feature.osmId, "addresses", Shape.POINT, point, feature.osmType)
         } else {
             Hit(feature.featureId, "places", Shape.POINT, point, null)
         }
@@ -238,10 +246,14 @@ internal class MapSelection(
         if (!fromMarker) {
             map.cancelTransitions()
             returnCamera = map.cameraPosition
-            val zoom = if (building) 16.0 else maxOf(16.0, map.cameraPosition.zoom)
+            val zoom = when {
+                street -> 15.0
+                building -> 16.0
+                else -> maxOf(16.0, map.cameraPosition.zoom)
+            }
             map.moveCamera(CameraUpdateFactory.newLatLngZoom(point, zoom))
         }
-        show(selectionFor(hit, feature, centerAboveCard = building, keepCamera = fromMarker))
+        show(selectionFor(hit, feature, centerAboveCard = building || street, keepCamera = fromMarker))
     }
 
     fun select(option: Selection) {
@@ -300,7 +312,11 @@ internal class MapSelection(
     private fun highlight(hit: Hit, feature: FeatureInfo) {
         // Numeric literals in the Android expression API can round to Float.
         // Compare decimal strings to preserve 64-bit OSM IDs across all tiles.
-        val filter = Expr.all(
+        // A street comprises multiple OSM ways. Only the label layer carries
+        // their original names; ordinary map inspection still selects one way.
+        val filter = if (hit.streetName != null) {
+            Expr.eq(Expr.get("name"), hit.streetName)
+        } else Expr.all(
             Expr.eq(Expr.toString(Expr.id()), feature.osmId.toString()),
             Expr.eq(Expr.get("osm_type"), feature.osmType.name.lowercase()),
         )

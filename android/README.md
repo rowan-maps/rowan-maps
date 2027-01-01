@@ -52,6 +52,8 @@ Tap the bottom search bar to open full-screen search. Choose a category, swipe t
 
 The editor lists up to 30 matches. Map searches reserve space for those ranked results and supplement them with relevant places across the visible area. The budget depends on screen size and is capped at 200. Large icons yield to small dots when they would overlap.
 
+On maps with an [address index](../tools/map-compiler/README.md#address-index), mixed results are grouped into streets, addresses and places. Tap a street to highlight it, or use the arrow to complete its name and keep typing a house number. A named building appears once, with its address first for an address query. Older maps continue to support place search.
+
 Drag the results sheet to collapse it, see a preview or scroll through the expanded list. Tap a marker or its label to open a card without moving the map. Selecting a list row centers the place. The card's back arrow and system Back restore the previous search and list position. Close the card with × or swipe it away to leave search at the current map position. Tap the query to edit it or × on the results sheet to leave results.
 
 Panning and zooming automatically refresh the results above the sheet. A buffer of nearby points covers the next zoom-out step while the camera moves. Only the current search area contributes to the list.

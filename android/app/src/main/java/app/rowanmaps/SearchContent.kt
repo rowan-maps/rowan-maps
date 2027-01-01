@@ -6,6 +6,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -61,6 +62,12 @@ private val shortcuts = listOf(
 
 @Composable
 private fun PlaceIcon(picker: MapSelection, category: String, modifier: Modifier) {
+    if (category == "street" || category == "address") {
+        Box(modifier.background(Color(0xff526781), CircleShape), contentAlignment = Alignment.Center) {
+            CardIcon(if (category == "street") Glyph.Road else Glyph.Building, Color.White)
+        }
+        return
+    }
     if (category == "building") {
         Box(modifier.background(LocalContentColor.current.copy(alpha = 0.08f), CircleShape),
             contentAlignment = Alignment.Center) {
@@ -187,17 +194,42 @@ private fun RemoveEntry(id: Long, title: String) {
     }
 }
 
+internal fun LazyListScope.resultSections(
+    rows: List<SearchResult>, picker: MapSelection, accent: Color, complete: ((String) -> Unit)? = null,
+) {
+    val groups = rows.groupBy {
+        when {
+            it.address == null -> "Места"
+            it.address?.number == null -> "Улицы"
+            else -> "Адреса"
+        }
+    }
+    for ((title, group) in groups) {
+        if (groups.size > 1) item(key = title) {
+            Text(title, Modifier.padding(start = 22.dp, top = 10.dp, bottom = 4.dp),
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                color = LocalContentColor.current.copy(alpha = 0.7f))
+        }
+        items(group, key = { it.featureId }) { result ->
+            SearchPlaceRow(picker, result.featureId, result, accent, complete = complete)
+        }
+    }
+}
+
 @Composable
-internal fun SearchPlaceRow(
+private fun SearchPlaceRow(
     picker: MapSelection, id: Long, result: SearchResult?, accent: Color,
     historyId: Long? = null,
+    complete: ((String) -> Unit)? = null,
 ) {
     val bookmarks by UserData.bookmarks.collectAsState()
     // Load address and card details only for visible rows, including after a map update.
     var loaded by remember(picker, id) { mutableStateOf(false) }
+    var saved by remember(picker, id) { mutableStateOf<SearchResult?>(null) }
     val feature by produceState<FeatureInfo?>(null, picker, id) {
         try {
             value = picker.region.lookup(id)
+            if (historyId != null && value != null && value?.place == null) saved = picker.region.savedAddress(id)
             loaded = true
         } catch (cancelled: CancellationException) {
             throw cancelled
@@ -207,16 +239,30 @@ internal fun SearchPlaceRow(
         }
     }
     val place = feature
-    val category = result?.category ?: place?.place?.categories?.firstOrNull()
+    val row = result ?: saved
+    val address = row?.address
+    val category = row?.category ?: place?.place?.categories?.firstOrNull()
     val kind = placeType(category)
-    val title = if (category == "building" && place != null) buildingTitle(place.tags) ?: kind
+    val title = if (address != null) checkNotNull(row.name)
+        else if (category == "building" && place != null) buildingTitle(place.tags) ?: kind
         else result?.name ?: place?.tags?.get("name") ?: place?.tags?.get("brand")
         ?: place?.tags?.get("operator") ?: kind
-    val subtitle = if (loaded && place?.place == null) "Место недоступно на этой карте"
+    val available = place != null && (place.place != null || address != null)
+    val distance = result?.distanceM?.toLong()?.let { meters ->
+        if (meters < 1000) "$meters м"
+        else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000.0)
+    }
+    val canComplete = complete != null && address != null && address.number == null
+    val subtitle = if (loaded && !available) "Место недоступно на этой карте"
+        else if (address != null) {
+            val label = if (address.number == null) "Улица" else place?.let { buildingTitle(it.tags) }
+            listOfNotNull(label?.takeUnless { it == title }, address.locality, distance.takeIf { canComplete })
+                .joinToString("  ·  ").ifBlank { null }
+        }
         else listOfNotNull(kind.takeUnless { it == title }, place?.card?.address ?: place?.card?.city)
             .joinToString("  ·  ").ifBlank { null }
-    SearchRow(title, subtitle, onClick = if (place?.place == null) null else ({
-        picker.openPlace(place)
+    SearchRow(title, subtitle, titleLines = if (address == null) 1 else 3, onClick = if (!available) null else ({
+        picker.openPlace(place, row)
     }), icon = {
         if (category != null) PlaceIcon(picker, category, Modifier.size(38.dp))
     }) {
@@ -225,10 +271,12 @@ internal fun SearchPlaceRow(
             Spacer(Modifier.width(6.dp))
         }
         if (historyId != null) RemoveEntry(historyId, title)
-        if (result != null) {
-            val meters = result.distanceM.toLong()
-            val distance = if (meters < 1000) "$meters м"
-                else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000.0)
+        if (canComplete) {
+            IconButton(onClick = { complete(address.street) },
+                modifier = Modifier.semantics { contentDescription = "Дополнить адрес: ${address.street}" }) {
+                CardIcon(Glyph.Complete, LocalContentColor.current.copy(alpha = 0.7f), Modifier.size(20.dp))
+            }
+        } else if (distance != null) {
             Text(distance, Modifier.padding(end = 14.dp), fontSize = 14.sp, color = LocalContentColor.current.copy(alpha = 0.7f))
         }
     }
@@ -237,6 +285,7 @@ internal fun SearchPlaceRow(
 @Composable
 private fun SearchRow(
     title: String, subtitle: String?, onClick: (() -> Unit)?, icon: @Composable () -> Unit,
+    titleLines: Int = 1,
     trailing: @Composable RowScope.() -> Unit,
 ) {
     val ink = LocalContentColor.current
@@ -244,7 +293,7 @@ private fun SearchRow(
         .padding(start = 20.dp, end = 6.dp), verticalAlignment = Alignment.CenterVertically) {
         Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) { icon() }
         Column(Modifier.weight(1f).padding(horizontal = 13.dp, vertical = 10.dp)) {
-            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = titleLines, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
                 Text(subtitle, fontSize = 14.sp, color = ink.copy(alpha = 0.7f), maxLines = 2, overflow = TextOverflow.Ellipsis)
             }

@@ -18,6 +18,27 @@ class RegionTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
 
     @Test
+    fun addressesShareTheListAndRespectMapBounds() = runBlocking {
+        val installed = context.loadRegion("light")
+        assumeTrue(installed?.id == "ru-saint-petersburg")
+        checkNotNull(installed).use { region ->
+            val center = Coordinates(303331054, 599348194)
+            val mixed = region.search("невский", center, 30)
+            assertEquals("Невский проспект", mixed.first().address?.street)
+            assertTrue(mixed.any { it.address == null && it.category == "subway_station" })
+            val houses = region.search("пискаревский 2", center, 30)
+            assertEquals(setOf("2 к2 литЩ", "2 к3"), houses.take(2).map { it.address?.number }.toSet())
+            val target = houses.last { it.address != null }
+            val area = SearchArea(target.position, target.position, 0u, 0u)
+            assertEquals(target.featureId, region.search("пискаревский 2", center, 1, null, area).single().featureId)
+            val singer = region.search("невский 28", center, 30)
+            assertEquals(1, singer.count { it.featureId == 409221797L })
+            assertEquals("28", singer.first().address?.number)
+            assertTrue(region.search("кофе", center, 30).all { it.address == null })
+        }
+    }
+
+    @Test
     fun missingRegionIsReportedAsAnOpenError() {
         assertThrows(RegionException.Open::class.java) {
             NativeRegion.open(File(context.cacheDir, "absent-region").path)

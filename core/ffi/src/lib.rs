@@ -89,6 +89,13 @@ pub struct SearchArea {
 }
 
 #[derive(uniffi::Record)]
+pub struct AddressInfo {
+    pub street: String,
+    pub number: Option<String>,
+    pub locality: Option<String>,
+}
+
+#[derive(uniffi::Record)]
 pub struct SearchResult {
     pub feature_id: i64,
     pub name: Option<String>,
@@ -96,6 +103,34 @@ pub struct SearchResult {
     pub category: String,
     pub position: Coordinates,
     pub distance_m: u32,
+    pub address: Option<AddressInfo>,
+}
+
+impl From<rowan_region::AddressHit> for SearchResult {
+    fn from(hit: rowan_region::AddressHit) -> Self {
+        let title = match &hit.number {
+            Some(number) => format!("{}, {number}", hit.street),
+            None => hit.street.clone(),
+        };
+        Self {
+            feature_id: hit.feature_id.raw(),
+            matched_key: rowan_features::search_key(&title),
+            name: Some(title),
+            category: if hit.number.is_some() {
+                "address"
+            } else {
+                "street"
+            }
+            .into(),
+            position: hit.position.into(),
+            distance_m: hit.distance_m,
+            address: Some(AddressInfo {
+                street: hit.street,
+                number: hit.number,
+                locality: hit.locality,
+            }),
+        }
+    }
 }
 
 #[derive(uniffi::Record)]
@@ -194,17 +229,38 @@ impl NativeRegion {
             columns: area.columns,
             rows: area.rows,
         });
-        let hits = self
-            .reader
-            .lock()
-            .map_err(|_| RegionError::Search {
-                reason: "reader unavailable".into(),
-            })?
+        let mut reader = self.reader.lock().map_err(|_| RegionError::Search {
+            reason: "reader unavailable".into(),
+        })?;
+        let hits = reader
             .search_in_bounds(&query, center, limit as usize, &profile, bounds)
             .map_err(|error| RegionError::Search {
                 reason: format!("{error:#}"),
             })?;
-        hits.into_iter()
+        let mut addresses = if Region::is_category_query(&query) {
+            Vec::new()
+        } else {
+            reader
+                .search_addresses_in_bounds(&query, center, limit as usize, bounds)
+                .map_err(|error| RegionError::Search {
+                    reason: format!("{error:#}"),
+                })?
+        };
+        drop(reader);
+        // Keep places reachable above the keyboard for ambiguous street prefixes.
+        if !hits.is_empty() && addresses.iter().all(|a| a.number.is_none()) {
+            addresses.truncate(3);
+        }
+        let mut seen = std::collections::HashSet::new();
+        let mut results: Vec<_> = addresses
+            .into_iter()
+            .filter(|a| seen.insert(a.feature_id))
+            .map(SearchResult::from)
+            .collect();
+        let places = hits
+            .into_iter()
+            .filter(|hit| seen.insert(hit.feature_id))
+            .take(limit as usize - results.len())
             .map(|hit| {
                 Ok(SearchResult {
                     feature_id: hit.feature_id.raw(),
@@ -215,9 +271,26 @@ impl NativeRegion {
                     })?,
                     position: hit.position.into(),
                     distance_m: hit.distance_m,
+                    address: None,
                 })
             })
-            .collect()
+            .collect::<Result<Vec<_>, RegionError>>()?;
+        results.extend(places);
+        Ok(results)
+    }
+
+    pub fn saved_address(&self, feature_id: i64) -> Result<Option<SearchResult>, RegionError> {
+        let id = FeatureId::from_raw(feature_id).ok_or(RegionError::InvalidId)?;
+        self.reader
+            .lock()
+            .map_err(|_| RegionError::Lookup {
+                reason: "reader unavailable".into(),
+            })?
+            .saved_address(id)
+            .map(|hit| hit.map(Into::into))
+            .map_err(|error| RegionError::Lookup {
+                reason: format!("{error:#}"),
+            })
     }
 
     /// Accept the packed ID from a places tile. Missing objects return null.
