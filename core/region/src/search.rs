@@ -81,6 +81,12 @@ pub struct SearchHit {
 }
 
 impl Region {
+    pub fn is_category_query(query: &str) -> bool {
+        let normalized = search_key(query);
+        categories::split(&search_words(&normalized).collect::<Vec<_>>())
+            .is_some_and(|(_, rest)| rest.is_empty())
+    }
+
     /// Search offline by name, category, or both. A complete category phrase
     /// may precede or follow the name. The literal name is always searched too.
     /// Spelling, keyboard layout and transliteration alternatives can fill

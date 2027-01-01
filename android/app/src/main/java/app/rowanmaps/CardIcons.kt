@@ -24,6 +24,8 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.PathParser
 
 internal enum class Glyph(val path: String) {
+    Road("M4 21 7 3M20 21 17 3M12 3v3m0 4v4m0 4v3"),
+    Complete("M5 19 19 5M6 5h13v13"),
     Building("M5 21V3h14v18H5ZM9 7h1m4 0h1m-6 4h1m4 0h1m-5 10v-6h4v6"),
     Map("M3 5l6-2 6 2 6-2v16l-6 2-6-2-6 2zM9 3v16m6-14v16"),
     Display("M12 2a10 10 0 1 0 10 10A10 10 0 0 1 12 2Z"),

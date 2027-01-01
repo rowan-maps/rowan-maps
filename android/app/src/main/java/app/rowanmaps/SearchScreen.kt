@@ -8,7 +8,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
@@ -158,7 +157,12 @@ internal fun SearchScreen(
                     else SearchHistory(picker, surface, accent, ::submit)
                 }
             } else {
-                SearchResults(picker, center, query, accent, compact) { submit(query) }
+                SearchResults(picker, center, query, accent, compact, complete = { street ->
+                    val text = "$street "
+                    input = TextFieldValue(text, TextRange(text.length))
+                    focus.requestFocus()
+                    keyboard?.show()
+                }) { submit(query) }
             }
         }
     }
@@ -174,6 +178,7 @@ private fun ColumnScope.SearchResults(
     query: String,
     accent: Color,
     compact: Boolean,
+    complete: (String) -> Unit,
     submit: () -> Unit,
 ) {
     val ink = LocalContentColor.current
@@ -205,9 +210,7 @@ private fun ColumnScope.SearchResults(
         else -> {
             key(query) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                    items(rows, key = { it.featureId }) { result ->
-                        SearchPlaceRow(picker, result.featureId, result, accent)
-                    }
+                    resultSections(rows, picker, accent, complete)
                 }
             }
             if (!compact) {

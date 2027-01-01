@@ -23,12 +23,68 @@ pub struct AddressHit {
 }
 
 impl Region {
+    /// Resolve a saved address selection by its original ID, even when it
+    /// has no place marker. Restrict lookups to the indexed street first.
+    pub fn saved_address(&mut self, id: FeatureId) -> Result<Option<AddressHit>> {
+        if !self.db.table_exists(None, c"addresses")? {
+            return Ok(None);
+        }
+        let Some(details) = self.lookup(id)? else {
+            return Ok(None);
+        };
+        let tags = &details.feature.tags;
+        let line = details.feature.geometry_type == rowan_features::GeometryType::Line;
+        let name = if line {
+            tags.get("name")
+        } else {
+            tags.get("addr:street")
+                .filter(|s| !s.trim().is_empty())
+                .or_else(|| tags.get("addr:place"))
+        };
+        let Some(street) = name.map(|s| s.trim()) else {
+            return Ok(None);
+        };
+        let sql = if line {
+            "SELECT lon_e7,lat_e7 FROM street_segments WHERE street_id=(SELECT id FROM streets WHERE name=?) AND feature_id=?"
+        } else {
+            "SELECT lon_e7,lat_e7 FROM addresses WHERE street_id=(SELECT id FROM streets WHERE name=?) AND feature_id=?"
+        };
+        let position = self
+            .db
+            .prepare_cached(sql)?
+            .query_row(params![street, id.raw()], |row| {
+                Ok(Position {
+                    lon_e7: row.get(0)?,
+                    lat_e7: row.get(1)?,
+                })
+            })
+            .optional()?;
+        Ok(position.map(|position| AddressHit {
+            feature_id: id,
+            street: street.into(),
+            number: tags.get("addr:housenumber").cloned().filter(|_| !line),
+            locality: tags.get("addr:city").cloned(),
+            position,
+            distance_m: 0,
+        }))
+    }
+
     /// Search an optional v1 address index. Legacy catalogs have no address hits.
     pub fn search_addresses(
         &mut self,
         query: &str,
         center: Position,
         limit: usize,
+    ) -> Result<Vec<AddressHit>> {
+        self.search_addresses_in_bounds(query, center, limit, None)
+    }
+
+    pub fn search_addresses_in_bounds(
+        &mut self,
+        query: &str,
+        center: Position,
+        limit: usize,
+        bounds: Option<super::SearchBounds>,
     ) -> Result<Vec<AddressHit>> {
         if limit == 0
             || query.len() > 1024
@@ -65,7 +121,7 @@ impl Region {
             }
         };
         let mut parsed = query::parse(&input, cities);
-        let mut matches = lookup(&self.db, &parsed, center)?;
+        let mut matches = lookup(&self.db, &parsed, center, bounds)?;
         // A leading numeral can be an ordinal without a written suffix
         // (`8 Советская`). Keep the house-first interpretation as well.
         if !parsed.number.is_empty()
@@ -79,7 +135,7 @@ impl Region {
                 number: String::new(),
                 locality: parsed.locality,
             };
-            matches.extend(candidates(&self.db, &street, center)?);
+            matches.extend(candidates(&self.db, &street, center, bounds)?);
         }
         if matches.is_empty() && !parsed.street.is_empty() {
             for (street, _) in corrections::generate(
@@ -89,7 +145,7 @@ impl Region {
                 corrections::Vocabulary::Streets,
             )? {
                 parsed.street = street;
-                matches.extend(lookup(&self.db, &parsed, center)?);
+                matches.extend(lookup(&self.db, &parsed, center, bounds)?);
             }
         }
         let mut hits = group(matches, limit);
@@ -118,8 +174,13 @@ struct Candidate {
     rank: (bool, usize, u8, usize),
 }
 
-fn lookup(db: &Connection, q: &query::Query<'_>, center: Position) -> Result<Vec<Candidate>> {
-    let matches = candidates(db, q, center)?;
+fn lookup(
+    db: &Connection,
+    q: &query::Query<'_>,
+    center: Position,
+    bounds: Option<super::SearchBounds>,
+) -> Result<Vec<Candidate>> {
+    let matches = candidates(db, q, center, bounds)?;
     if !matches.is_empty()
         || q.number.is_empty()
         || !q.street.chars().any(|c| ('а'..='я').contains(&c))
@@ -148,7 +209,7 @@ fn lookup(db: &Connection, q: &query::Query<'_>, center: Position) -> Result<Vec
                 number,
                 locality: q.locality,
             };
-            let hits = candidates(db, &other, center)?;
+            let hits = candidates(db, &other, center, bounds)?;
             if !hits.is_empty() {
                 return Ok(hits);
             }
@@ -157,7 +218,12 @@ fn lookup(db: &Connection, q: &query::Query<'_>, center: Position) -> Result<Vec
     Ok(matches)
 }
 
-fn candidates(db: &Connection, q: &query::Query<'_>, center: Position) -> Result<Vec<Candidate>> {
+fn candidates(
+    db: &Connection,
+    q: &query::Query<'_>,
+    center: Position,
+    bounds: Option<super::SearchBounds>,
+) -> Result<Vec<Candidate>> {
     let terms = query::terms(&q.street);
     if terms.is_empty() || terms.len() > 32 {
         return Ok(vec![]);
@@ -219,6 +285,9 @@ fn candidates(db: &Connection, q: &query::Query<'_>, center: Position) -> Result
                 lat_e7: row.get(2)?,
             };
             validate_center(position).context("invalid address coordinates")?;
+            if bounds.is_some_and(|area| !area.contains(position)) {
+                continue;
+            }
             let rank = (
                 q.locality.is_some() && locality.is_none(),
                 partial,

@@ -41,7 +41,12 @@ fn fixture() -> Result<Region> {
         (44, 1, "15 литA", 200, 1, true),
         (48, 2, "8", 500, 1, true),
     ] {
-        let tags = serde_json::to_vec(&serde_json::json!({"addr:housenumber":number}))?;
+        let name: String =
+            db.query_row("SELECT name FROM streets WHERE id=?", [street], |row| {
+                row.get(0)
+            })?;
+        let tags =
+            serde_json::to_vec(&serde_json::json!({"addr:housenumber":number,"addr:street":name}))?;
         db.execute("INSERT INTO tag_sets VALUES (?,0,?)", params![id, tags])?;
         db.execute(
             "INSERT INTO features VALUES (?,1,0,?,0,?)",
@@ -68,6 +73,28 @@ fn fixture() -> Result<Region> {
         street_words: None,
         localities: None,
     })
+}
+
+#[test]
+fn viewport_filters_before_grouping_and_saved_houses_need_no_place() -> Result<()> {
+    let mut region = fixture()?;
+    let area = super::super::SearchBounds {
+        west: 299,
+        east: 301,
+        south: -1,
+        north: 1,
+        columns: 0,
+        rows: 0,
+    };
+    let hits = region.search_addresses_in_bounds("невский", CENTER, 1, Some(area))?;
+    assert_eq!(hits[0].feature_id.raw(), 101);
+    let id = FeatureId::from_raw(8).unwrap();
+    assert!(region.lookup(id)?.unwrap().place.is_none());
+    let saved = region.saved_address(id)?.unwrap();
+    assert_eq!(saved.street, "Невский проспект");
+    assert_eq!(saved.number.as_deref(), Some("2 к3"));
+    assert_eq!(saved.position.lon_e7, 3000);
+    Ok(())
 }
 
 #[test]

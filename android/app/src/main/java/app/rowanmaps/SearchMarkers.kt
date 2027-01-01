@@ -64,6 +64,7 @@ internal class SearchMarkers(
     private val labels = "result-labels"
     private val circles = "result-circles"
     private val building = "search-building"
+    private val street = "search-street"
     private var results = emptyList<SearchResult>()
     private var data: GeoJsonSource? = null
     private var prepared: Pair<MarkerWindow, FeatureCollection>? = null
@@ -83,16 +84,19 @@ internal class SearchMarkers(
         val points = screenPoints(rows)
         return withContext(Dispatchers.Default) {
             val icons = markerIcons(points, density * scale)
+            val streetName = rows.firstOrNull()?.address?.street
+            val sameStreet = streetName != null && rows.all { it.address?.street == streetName }
             FeatureCollection.fromFeatures(rows.mapIndexed { index, row ->
                 val point = row.position.latLng()
                 Feature.fromGeometry(Point.fromLngLat(point.longitude, point.latitude)).apply {
                     val marker = region.markers.optJSONObject(row.category)
                     addStringProperty("color", marker?.getString(if (dark) "dark" else "light") ?: "#40536a")
                     if (icons[index]) {
-                        addStringProperty("icon", marker?.getString("icon") ?: building)
+                        addStringProperty("icon", marker?.getString("icon") ?: if (row.category == "street") street else building)
                         addStringProperty("category", row.category)
                         addStringProperty("feature_id", row.featureId.toString())
-                        row.name?.takeIf { it.isNotBlank() }?.let { addStringProperty("name", it) }
+                        val label = if (sameStreet) row.address?.number ?: row.name else row.name
+                        label?.takeIf { it.isNotBlank() }?.let { addStringProperty("name", it) }
                     }
                 }
             })
@@ -122,8 +126,8 @@ internal class SearchMarkers(
     }
 
     private fun attach(collection: FeatureCollection) {
-        if (style.getImage(building) == null) {
-            // A search-only building has no sprite in the POI atlas.
+        for ((key, glyph) in listOf(building to Glyph.Building, street to Glyph.Road)) {
+            if (style.getImage(key) != null) continue
             val bitmap = createBitmap(76, 76)
             bitmap.density = 640
             val canvas = Canvas(bitmap)
@@ -134,8 +138,8 @@ internal class SearchMarkers(
             paint.color = Color.WHITE
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = 2f
-            canvas.drawPath(PathParser.createPathFromPathData(Glyph.Building.path), paint)
-            style.addImage(building, bitmap)
+            canvas.drawPath(PathParser.createPathFromPathData(glyph.path), paint)
+            style.addImage(key, bitmap)
         }
         places.setProperties(visibility(Property.NONE))
         // Reuse z12 tiles above city zoom instead of splitting this small
@@ -176,21 +180,23 @@ internal class SearchMarkers(
     }
 
     // Resolve against the original 64-bit IDs, including overlapping points.
-    fun hit(location: LatLng): Long? {
+    fun hit(location: LatLng): SearchResult? {
         val projection = map.projection
         val tap = projection.toScreenLocation(location)
         // Rendered symbol hit testing includes the actual label bounds,
         // including when MapLibre moves the text to the other side.
         map.queryRenderedFeatures(tap, symbols, labels).firstOrNull()
-            ?.getStringProperty("feature_id")?.toLongOrNull()?.let { return it }
+            ?.getStringProperty("feature_id")?.toLongOrNull()?.let { id ->
+                results.firstOrNull { it.featureId == id }?.let { return it }
+            }
         val points = screenPoints(results)
         var best = 23.0 * density
-        var result: Long? = null
+        var result: SearchResult? = null
         for ((index, row) in results.withIndex()) {
             val distance = kotlin.math.hypot(points[index * 2] - tap.x, points[index * 2 + 1] - tap.y)
             if (distance < best) {
                 best = distance
-                result = row.featureId
+                result = row
             }
         }
         return result

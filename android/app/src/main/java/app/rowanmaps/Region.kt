@@ -44,6 +44,10 @@ internal class Region(
         reader.lookup(featureId)
     }
 
+    suspend fun savedAddress(featureId: Long): SearchResult? = withContext(Dispatchers.IO) {
+        reader.savedAddress(featureId)
+    }
+
     override fun close() = reader.close()
 
     // The debug installer retains the previous map until MapLibre is ready.

@@ -10,7 +10,6 @@ import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -120,9 +119,7 @@ internal fun BoxScope.ResultSheet(
                 rows.isEmpty() -> Text("Здесь ничего не найдено. Измените запрос или переместите карту.",
                     Modifier.padding(22.dp), color = ink.copy(alpha = 0.7f))
                 else -> LazyColumn(Modifier.fillMaxWidth().nestedScroll(scroll), state = list) {
-                    items(rows, key = { it.featureId }) { row ->
-                        SearchPlaceRow(picker, row.featureId, row, accent)
-                    }
+                    resultSections(rows, picker, accent)
                 }
             }
         }
