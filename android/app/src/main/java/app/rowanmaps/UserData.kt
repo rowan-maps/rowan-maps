@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.util.Log
 import android.widget.Toast
 import app.rowanmaps.core.NativeUserData
+import app.rowanmaps.core.SearchHistoryEntry
 import app.rowanmaps.core.UserAction
 import java.io.File
 import kotlinx.coroutines.CoroutineScope
@@ -38,6 +39,10 @@ internal object UserData {
     private val personalization = MutableStateFlow<Boolean?>(null)
     val bookmarks = saved.asStateFlow()
     val enabled = personalization.asStateFlow()
+    private val saveHistory = MutableStateFlow<Boolean?>(null)
+    private val historyChanges = MutableStateFlow(0L)
+    val historyEnabled = saveHistory.asStateFlow()
+    val historyRevision = historyChanges.asStateFlow()
 
     fun initialize(context: Context) {
         app = context.applicationContext
@@ -57,6 +62,7 @@ internal object UserData {
                 ).also { data ->
                     saved.value = data.bookmarks().toSet()
                     personalization.value = data.personalizationEnabled()
+                    saveHistory.value = data.historyEnabled()
                     store = data
                 }
                 data.action()
@@ -87,4 +93,33 @@ internal object UserData {
     }
 
     fun clearStatistics() = submit { this.clearStatistics() }
+
+    suspend fun history(region: String): List<SearchHistoryEntry> = withContext(dispatcher) {
+        checkNotNull(store).history(region)
+    }
+
+    fun setHistoryEnabled(value: Boolean) = submit {
+        this.setHistoryEnabled(value)
+        saveHistory.value = value
+    }
+
+    fun rememberQuery(region: String, query: String) = submit {
+        rememberQuery(region, query, System.currentTimeMillis() / 1000)
+        historyChanges.value++
+    }
+
+    fun rememberPlace(region: String, id: Long) = submit {
+        rememberPlace(region, id, System.currentTimeMillis() / 1000)
+        historyChanges.value++
+    }
+
+    fun removeHistory(id: Long) = submit {
+        this.removeHistory(id)
+        historyChanges.value++
+    }
+
+    fun clearHistory() = submit {
+        this.clearHistory()
+        historyChanges.value++
+    }
 }

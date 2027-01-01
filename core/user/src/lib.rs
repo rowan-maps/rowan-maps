@@ -4,7 +4,9 @@ use rowan_features::FeatureId;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
+mod history;
 mod profile;
+pub use history::HistoryEntry;
 pub use profile::SearchProfile;
 
 #[cfg(test)]
@@ -42,7 +44,7 @@ impl UserData {
         let mut db = Connection::open(path)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
-        if !(0..=2).contains(&version) {
+        if !(0..=3).contains(&version) {
             bail!("unsupported user database version {version}");
         }
         if version == 0 {
@@ -50,6 +52,9 @@ impl UserData {
         }
         if version < 2 {
             tx.execute_batch(include_str!("migrate_v2.sql"))?;
+        }
+        if version < 3 {
+            tx.execute_batch(include_str!("migrate_v3.sql"))?;
         }
         tx.commit()?;
         Ok(Self { db, profile: None })

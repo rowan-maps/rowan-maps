@@ -36,7 +36,7 @@ internal val Selection.title: String
         return kind
     }
 
-private fun placeType(category: String?) = when (category) {
+internal fun placeType(category: String?) = when (category) {
     "airport" -> "Аэропорт"
     "railway_station" -> "Железнодорожная станция"
     "railway_halt" -> "Железнодорожная платформа"

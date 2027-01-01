@@ -47,6 +47,14 @@ pub enum UserAction {
     Contact,
 }
 
+#[derive(uniffi::Record)]
+pub struct SearchHistoryEntry {
+    pub id: i64,
+    pub timestamp: i64,
+    pub query: Option<String>,
+    pub feature_id: Option<i64>,
+}
+
 #[uniffi::export]
 impl NativeUserData {
     #[uniffi::constructor]
@@ -95,5 +103,50 @@ impl NativeUserData {
 
     pub fn familiarity(&self, id: i64, now: i64) -> Result<f64, UserDataError> {
         Ok(self.store()?.familiarity(feature_id(id)?, now)?)
+    }
+
+    pub fn history_enabled(&self) -> Result<bool, UserDataError> {
+        Ok(self.store()?.history_enabled()?)
+    }
+
+    pub fn set_history_enabled(&self, enabled: bool) -> Result<(), UserDataError> {
+        Ok(self.store()?.set_history_enabled(enabled)?)
+    }
+
+    pub fn remember_query(
+        &self,
+        region: String,
+        query: String,
+        now: i64,
+    ) -> Result<(), UserDataError> {
+        Ok(self.store()?.remember_query(&region, &query, now)?)
+    }
+
+    pub fn remember_place(&self, region: String, id: i64, now: i64) -> Result<(), UserDataError> {
+        Ok(self
+            .store()?
+            .remember_place(&region, feature_id(id)?, now)?)
+    }
+
+    pub fn history(&self, region: String) -> Result<Vec<SearchHistoryEntry>, UserDataError> {
+        Ok(self
+            .store()?
+            .history(&region)?
+            .into_iter()
+            .map(|entry| SearchHistoryEntry {
+                id: entry.id,
+                timestamp: entry.timestamp,
+                query: entry.query,
+                feature_id: entry.feature_id.map(FeatureId::raw),
+            })
+            .collect())
+    }
+
+    pub fn remove_history(&self, id: i64) -> Result<(), UserDataError> {
+        Ok(self.store()?.remove_history(id)?)
+    }
+
+    pub fn clear_history(&self) -> Result<(), UserDataError> {
+        Ok(self.store()?.clear_history()?)
     }
 }
