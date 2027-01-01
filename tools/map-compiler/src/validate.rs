@@ -21,6 +21,7 @@ pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
     );
     check_tags(&tx)?;
     check_name_index(&tx)?;
+    crate::sqlite::check_addresses(&tx)?;
     let mut extra = tx.prepare("SELECT DISTINCT category FROM extra_categories")?;
     for name in extra.query_map([], |row| row.get::<_, String>(0))? {
         rowan_region::format::category(&name?)?;

@@ -1,6 +1,8 @@
 //! Shared OSM feature model and place classification, independent of the renderer.
 
+mod address;
 mod category;
+pub use address::house_key;
 mod classify;
 mod id;
 pub use category::{Category, CategoryGroup};

@@ -17,10 +17,16 @@ The resulting folder is portable. Keep these four files together:
 
 - `basemap.pmtiles` — geometry and labels.
 - `places.pmtiles` — interactive place markers.
-- `features.sqlite` — original tags and searchable place catalog.
+- `features.sqlite` — original tags, searchable place catalog and address index.
 - `manifest.json` — format version 1, `region_id`, `build_id`, `compiler_version`, optional `osm_timestamp` in Unix seconds, `bounds` in WGS84 `[west, south, east, north]` order and a `files` object keyed by the three artifact filenames. Each entry contains `size_bytes` and a lowercase hexadecimal `sha256`.
 
 For individual outputs use `basemap`, `places`, `features` or `export`. The subcommand selects the output format regardless of the filename.
+
+## Address index
+
+New v2 catalogs include `address_index_version=1` in `metadata`. Older catalogs without this extension remain valid. `street_fts` indexes normalized names by `streets.id`. Each ID represents a spelling, so the same name can refer to roads in several towns. `street_segments` retains individual named highway ways and a point halfway along each way.
+
+`addresses` is keyed by street ID, normalized house number and source feature ID. Nodes use their original coordinates; areas use an interior point. An address can use `addr:place` when `addr:street` is absent, even without a matching road. `localities` records explicit `addr:city` values. Semicolon-separated numbers are indexed separately. Read the original tags for display. Address records alone do not generate POI markers.
 
 ## Region validation
 
