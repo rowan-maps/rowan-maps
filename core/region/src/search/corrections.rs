@@ -15,7 +15,12 @@ fn eligible(word: &str) -> bool {
     (4..=MAX_WORD).contains(&word.chars().count()) && word.chars().all(char::is_alphabetic)
 }
 
-fn build(db: &Connection) -> Result<Set<Vec<u8>>> {
+pub(super) enum Vocabulary {
+    Places,
+    Streets,
+}
+
+fn build(db: &Connection, vocabulary: &Vocabulary) -> Result<Set<Vec<u8>>> {
     let mut words = BTreeSet::new();
     let mut insert = |name: &str| {
         words.extend(
@@ -24,10 +29,16 @@ fn build(db: &Connection) -> Result<Set<Vec<u8>>> {
                 .map(str::to_owned),
         );
     };
-    for phrase in categories::phrases() {
-        insert(phrase)
-    }
-    let mut statement = db.prepare("SELECT DISTINCT key FROM search_names ORDER BY key")?;
+    let sql = match vocabulary {
+        Vocabulary::Places => {
+            for phrase in categories::phrases() {
+                insert(phrase)
+            }
+            "SELECT DISTINCT key FROM search_names ORDER BY key"
+        }
+        Vocabulary::Streets => "SELECT key FROM street_fts",
+    };
+    let mut statement = db.prepare(sql)?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         insert(row.get_ref(0)?.as_str()?);
@@ -39,6 +50,7 @@ pub(super) fn generate(
     db: &Connection,
     dictionary: &mut Option<Set<Vec<u8>>>,
     query: &str,
+    vocabulary: Vocabulary,
 ) -> Result<Vec<(String, i32)>> {
     // Bound the number of automata and alternative SQLite searches per keystroke.
     let terms = search_words(query).collect::<Vec<_>>();
@@ -57,7 +69,14 @@ pub(super) fn generate(
         add(
             query
                 .split_whitespace()
-                .map(transliterate)
+                .map(|word| {
+                    if matches!(vocabulary, Vocabulary::Streets)
+                        && let Some(base) = word.strip_suffix("sky")
+                    {
+                        return format!("{}ский", transliterate(base));
+                    }
+                    transliterate(word)
+                })
                 .collect::<Vec<_>>()
                 .join(" "),
             45,
@@ -67,7 +86,7 @@ pub(super) fn generate(
     for (index, &term) in terms.iter().enumerate().filter(|(_, term)| eligible(term)) {
         let words = match dictionary {
             Some(words) => words,
-            None => dictionary.insert(build(db)?),
+            None => dictionary.insert(build(db, &vocabulary)?),
         };
         if terms.len() > 1
             && words

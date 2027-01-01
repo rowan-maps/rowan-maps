@@ -11,11 +11,14 @@ use std::{
 // Higher relevance first, then shorter distance and a stable feature ID.
 type Rank = (Reverse<i32>, u32, i64);
 
+mod addresses;
 mod categories;
 mod corrections;
 mod ranking;
 #[cfg(test)]
 mod tests;
+
+pub use addresses::AddressHit;
 
 /// Inclusive WGS84 bounds in degrees × 10⁷. West > east crosses the dateline.
 #[derive(Clone, Copy, Debug)]
@@ -144,12 +147,9 @@ fn search(
     if limit == 0 || length < 2 {
         return Ok(Vec::new());
     }
+    validate_center(center)?;
     let latitude = -900_000_000..=900_000_000;
     let longitude = -1_800_000_000..=1_800_000_000;
-    ensure!(
-        latitude.contains(&center.lat_e7) && longitude.contains(&center.lon_e7),
-        "invalid search center"
-    );
     if let Some(area) = bounds {
         ensure!(
             area.south <= area.north
@@ -183,7 +183,9 @@ fn search(
             .collect());
     }
     let mut alternatives = Vec::new();
-    for (alternative, penalty) in corrections::generate(db, dictionary, &query)? {
+    for (alternative, penalty) in
+        corrections::generate(db, dictionary, &query, corrections::Vocabulary::Places)?
+    {
         let hits = literal(db, &alternative, center, branch_limit, profile, bounds)?;
         alternatives.push((penalty, hits));
     }
@@ -421,6 +423,15 @@ fn relevance(
         _ => 0,
     };
     text + importance - if primary.is_empty() { 70 } else { 0 }
+}
+
+fn validate_center(center: Position) -> Result<()> {
+    ensure!(
+        (-900_000_000..=900_000_000).contains(&center.lat_e7)
+            && (-1_800_000_000..=1_800_000_000).contains(&center.lon_e7),
+        "invalid search center"
+    );
+    Ok(())
 }
 
 fn distance(a: Position, b: Position) -> u32 {
