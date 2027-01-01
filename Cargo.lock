@@ -1475,10 +1475,12 @@ dependencies = [
 name = "rowan-ffi"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "chrono",
  "opening-hours",
  "rowan-features",
  "rowan-region",
+ "rowan-user",
  "thiserror 2.0.27",
  "uniffi",
  "utz",
@@ -1497,6 +1499,16 @@ dependencies = [
  "serde",
  "serde_json",
  "zstd",
+]
+
+[[package]]
+name = "rowan-user"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "rowan-features",
+ "rusqlite",
+ "tempfile",
 ]
 
 [[package]]

@@ -1,5 +1,5 @@
 [workspace]
-members = ["core/features", "core/region", "core/ffi", "tools/map-compiler"]
+members = ["core/features", "core/region", "core/user", "core/ffi", "tools/map-compiler"]
 exclude = ["experiments"]
 resolver = "3"
 

@@ -1,0 +1,84 @@
+package app.rowanmaps
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import android.widget.Toast
+import app.rowanmaps.core.NativeUserData
+import app.rowanmaps.core.UserAction
+import java.io.File
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+
+internal fun openUserData(file: File, legacy: SharedPreferences): NativeUserData {
+    val ids = legacy.all.mapNotNull { (key, saved) ->
+        if (saved == true) key.toLongOrNull() else null
+    }
+    val store = NativeUserData.open(file.path, ids)
+    // Rust commits the import and its marker together before we remove the source.
+    if (legacy.all.isNotEmpty()) legacy.edit().clear().commit()
+    return store
+}
+
+// One process-wide handle. Closing a card or recreating the activity must not
+// cancel a queued bookmark change or the contact action that launched a browser.
+internal object UserData {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private var store: NativeUserData? = null
+    private lateinit var app: Context
+    private val saved = MutableStateFlow<Set<Long>?>(null)
+    private val personalization = MutableStateFlow<Boolean?>(null)
+    val bookmarks = saved.asStateFlow()
+    val enabled = personalization.asStateFlow()
+
+    fun initialize(context: Context) {
+        app = context.applicationContext
+        submit { }
+    }
+
+    private fun submit(action: NativeUserData.() -> Unit) {
+        worker.launch {
+            try {
+                val data = store ?: openUserData(
+                    File(app.noBackupFilesDir, "user.sqlite"),
+                    app.getSharedPreferences("bookmarks", Context.MODE_PRIVATE),
+                ).also { data ->
+                    saved.value = data.bookmarks().toSet()
+                    personalization.value = data.personalizationEnabled()
+                    store = data
+                }
+                data.action()
+            } catch (error: Exception) {
+                Log.e("RowanMaps", "Cannot access local user data", error)
+                launch(Dispatchers.Main) {
+                    Toast.makeText(app, "Не удалось открыть или изменить данные пользователя", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    fun toggleBookmark(id: Long) = submit {
+        val current = checkNotNull(saved.value)
+        val add = id !in current
+        setBookmark(id, add)
+        saved.value = if (add) current + id else current - id
+    }
+
+    fun record(id: Long, action: UserAction) {
+        val now = System.currentTimeMillis() / 1000
+        submit { record(id, action, now) }
+    }
+
+    fun setEnabled(value: Boolean) = submit {
+        setPersonalizationEnabled(value)
+        personalization.value = value
+    }
+
+    fun clearStatistics() = submit { this.clearStatistics() }
+}

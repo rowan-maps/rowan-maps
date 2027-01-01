@@ -22,6 +22,8 @@ chrono = { version = "0.4", default-features = false }
 opening-hours = { version = "1.4", default-features = false }
 rowan-features.workspace = true
 rowan-region = { path = "../region" }
+rowan-user = { path = "../user" }
+anyhow.workspace = true
 thiserror = "2"
 utz = { version = "0.4.1", features = ["std", "tiny-static"] }
 uniffi = { version = "=0.33.0", default-features = false, features = ["macro-scaffolding"] }
