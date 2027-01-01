@@ -94,6 +94,10 @@ The reader also recognizes complete Russian and English [category phrases](../..
 
 Put a category before or after a name, brand or operator: `банкомат сбер`, `кафе север` or `север кафе`. The reader also searches the entire query as a name so that `Русский музей` can match the landmark directly.
 
+Search also tries Russian/English keyboard swaps, Latin spellings of Russian words and up to four spelling alternatives. One word of 4–32 letters can have one insertion, deletion, substitution or adjacent transposition, including in an unfinished prefix. For example, `эрмтиаж`, `ermitazh` and `'hvbnf;` can all find the Hermitage. The reader builds a compact word dictionary from the installed catalog and category phrases on first use and reuses it until the region closes.
+
+The first literal result stays first. If a query shorter than four letters or digits already has results, they stand alone. For an exact leading name, alias or category, suggestions follow all literal matches. Otherwise, suggestions compete on relevance, correction cost and distance, preserving up to four literal results in the first five. With no literal matches, suggestions compete for the entire list.
+
 Try a query from the center of the region (output: name or matching key, primary category, distance in meters, packed feature ID):
 
 ```sh

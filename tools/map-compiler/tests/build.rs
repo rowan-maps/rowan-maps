@@ -226,7 +226,7 @@ fn legacy_region_gets_the_same_search_without_rewriting_the_catalog() -> Result<
         lat_e7: 599_300_000,
     };
     let mut region = Region::open(&path)?;
-    for q in ["co", "coffee"] {
+    for q in ["co", "coffee", "cofefe", "сщаауу"] {
         assert_eq!(region.search(q, center, 1)?[0].feature_id.raw(), 20);
     }
     assert_eq!(fs::read(&catalog)?, before);
