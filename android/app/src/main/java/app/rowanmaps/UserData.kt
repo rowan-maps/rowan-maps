@@ -14,6 +14,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal fun openUserData(file: File, legacy: SharedPreferences): NativeUserData {
     val ids = legacy.all.mapNotNull { (key, saved) ->
@@ -29,7 +30,8 @@ internal fun openUserData(file: File, legacy: SharedPreferences): NativeUserData
 // cancel a queued bookmark change or the contact action that launched a browser.
 internal object UserData {
     @OptIn(ExperimentalCoroutinesApi::class)
-    private val worker = CoroutineScope(SupervisorJob() + Dispatchers.IO.limitedParallelism(1))
+    private val dispatcher = Dispatchers.IO.limitedParallelism(1)
+    private val worker = CoroutineScope(SupervisorJob() + dispatcher)
     private var store: NativeUserData? = null
     private lateinit var app: Context
     private val saved = MutableStateFlow<Set<Long>?>(null)
@@ -41,6 +43,10 @@ internal object UserData {
         app = context.applicationContext
         submit { }
     }
+
+    // Observe queued changes before searching, without holding up later writes
+    // while the region reader ranks matches.
+    suspend fun current(): NativeUserData? = withContext(dispatcher) { store }
 
     private fun submit(action: NativeUserData.() -> Unit) {
         worker.launch {

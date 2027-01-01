@@ -26,6 +26,14 @@ fn feature_id(raw: i64) -> Result<FeatureId, UserDataError> {
 pub struct NativeUserData(Mutex<UserData>);
 
 impl NativeUserData {
+    pub(crate) fn search_profile(&self) -> Result<rowan_user::SearchProfile, UserDataError> {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        Ok(self.store()?.search_profile(now)?)
+    }
+
     fn store(&self) -> Result<MutexGuard<'_, UserData>, UserDataError> {
         self.0.lock().map_err(|_| UserDataError::Storage {
             reason: "store unavailable".into(),

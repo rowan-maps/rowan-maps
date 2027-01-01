@@ -21,6 +21,8 @@ pub enum RegionError {
     InvalidId,
     #[error("Cannot read feature: {reason}")]
     Lookup { reason: String },
+    #[error("Cannot search region: {reason}")]
+    Search { reason: String },
 }
 
 #[derive(Clone, uniffi::Record)]
@@ -76,6 +78,16 @@ impl From<Position> for Coordinates {
             lat_e7: position.lat_e7,
         }
     }
+}
+
+#[derive(uniffi::Record)]
+pub struct SearchResult {
+    pub feature_id: i64,
+    pub name: Option<String>,
+    pub matched_key: String,
+    pub category: String,
+    pub position: Coordinates,
+    pub distance_m: u32,
 }
 
 #[derive(uniffi::Record)]
@@ -142,6 +154,53 @@ impl NativeRegion {
 
     pub fn info(&self) -> RegionInfo {
         self.info.clone()
+    }
+
+    /// Search from the map center on a worker thread. Passing no user handle
+    /// gives the same results as a profile with personalization disabled.
+    pub fn search(
+        &self,
+        query: String,
+        center: Coordinates,
+        limit: u32,
+        user: Option<Arc<NativeUserData>>,
+    ) -> Result<Vec<SearchResult>, RegionError> {
+        let profile = user
+            .as_ref()
+            .map(|data| data.search_profile())
+            .transpose()
+            .map_err(|error| RegionError::Search {
+                reason: error.to_string(),
+            })?
+            .unwrap_or_default();
+        let center = Position {
+            lon_e7: center.lon_e7,
+            lat_e7: center.lat_e7,
+        };
+        let hits = self
+            .reader
+            .lock()
+            .map_err(|_| RegionError::Search {
+                reason: "reader unavailable".into(),
+            })?
+            .search_with_profile(&query, center, limit as usize, &profile)
+            .map_err(|error| RegionError::Search {
+                reason: format!("{error:#}"),
+            })?;
+        hits.into_iter()
+            .map(|hit| {
+                Ok(SearchResult {
+                    feature_id: hit.feature_id.raw(),
+                    name: hit.name,
+                    matched_key: hit.matched_key,
+                    category: category_name(hit.category).map_err(|error| RegionError::Search {
+                        reason: error.to_string(),
+                    })?,
+                    position: hit.position.into(),
+                    distance_m: hit.distance_m,
+                })
+            })
+            .collect()
     }
 
     /// Accept the packed ID from a places tile. Missing objects return null.

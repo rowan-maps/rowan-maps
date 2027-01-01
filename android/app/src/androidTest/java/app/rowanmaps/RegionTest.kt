@@ -2,6 +2,8 @@ package app.rowanmaps
 
 import androidx.test.platform.app.InstrumentationRegistry
 import app.rowanmaps.core.NativeRegion
+import app.rowanmaps.core.NativeUserData
+import app.rowanmaps.core.Coordinates
 import app.rowanmaps.core.RegionException
 import java.io.File
 import kotlinx.coroutines.runBlocking
@@ -30,6 +32,31 @@ class RegionTest {
         NativeRegion.open(directory.path).use { reader ->
             assertThrows(RegionException.InvalidId::class.java) { reader.lookup(7) }
             assertTrue(reader.info().regionId.isNotBlank())
+        }
+    }
+
+    @Test
+    fun personalizationFollowsBookmarksAndTheSwitchWithoutReopeningTheMap() = runBlocking {
+        val region = context.loadRegion("light")
+        assumeTrue("Install the Petersburg map first", region != null)
+        checkNotNull(region).use {
+            assumeTrue(region.id == "ru-saint-petersburg")
+            val center = Coordinates(303331054, 599348194)
+            NativeUserData.open(":memory:", emptyList()).use { store ->
+                val baseline = region.search("ozon", center, 5, null)
+                assertTrue(baseline.size >= 2)
+                val favorite = baseline[1]
+                store.setBookmark(favorite.featureId, true)
+                val first = region.search("ozon", center, 5, store).first()
+                assertEquals(favorite.featureId, first.featureId)
+                assertEquals(favorite.distanceM, first.distanceM)
+                store.setPersonalizationEnabled(false)
+                assertEquals(baseline, region.search("ozon", center, 5, store))
+                store.setPersonalizationEnabled(true)
+                assertEquals(favorite.featureId, region.search("ozon", center, 1, store).first().featureId)
+                store.setBookmark(favorite.featureId, false)
+                assertEquals(baseline, region.search("ozon", center, 5, store))
+            }
         }
     }
 

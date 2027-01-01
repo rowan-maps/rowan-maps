@@ -1,6 +1,7 @@
 use crate::{Region, format};
 use anyhow::{Context, Result, ensure};
 use rowan_features::{Category, FeatureId, Position, search_key, search_words};
+use rowan_user::SearchProfile;
 use rusqlite::{Connection, Rows, params};
 use std::{
     cmp::Reverse,
@@ -41,7 +42,26 @@ impl Region {
         center: Position,
         limit: usize,
     ) -> Result<Vec<SearchHit>> {
-        search(&mut self.db, &mut self.search_words, query, center, limit)
+        self.search_with_profile(query, center, limit, &SearchProfile::default())
+    }
+
+    /// Use a current snapshot from `UserData::search_profile`. Familiarity
+    /// changes distance tie-breaking, never membership or the displayed meters.
+    pub fn search_with_profile(
+        &mut self,
+        query: &str,
+        center: Position,
+        limit: usize,
+        profile: &SearchProfile,
+    ) -> Result<Vec<SearchHit>> {
+        search(
+            &mut self.db,
+            &mut self.search_words,
+            query,
+            center,
+            limit,
+            profile,
+        )
     }
 }
 
@@ -51,6 +71,7 @@ fn search(
     query: &str,
     center: Position,
     limit: usize,
+    profile: &SearchProfile,
 ) -> Result<Vec<SearchHit>> {
     let query = search_key(query);
     let length = query
@@ -73,7 +94,7 @@ fn search(
     }
     // The top-five quota must not depend on the caller's display limit.
     let branch_limit = limit.max(5);
-    let original = literal(db, &query, center, branch_limit)?;
+    let original = literal(db, &query, center, branch_limit, profile)?;
     let exact = original
         .first()
         .is_some_and(|(score, hit)| *score == CATEGORY_SCORE || hit.matched_key == query);
@@ -86,7 +107,7 @@ fn search(
     }
     let mut alternatives = Vec::new();
     for (alternative, penalty) in corrections::generate(db, dictionary, &query)? {
-        let hits = literal(db, &alternative, center, branch_limit)?;
+        let hits = literal(db, &alternative, center, branch_limit, profile)?;
         alternatives.push((penalty, hits));
     }
     Ok(ranking::merge(original, alternatives, exact, limit))
@@ -95,13 +116,20 @@ fn search(
 const CATEGORY_SCORE: i32 = 500;
 type Scored = (i32, SearchHit);
 
-fn literal(db: &Connection, query: &str, center: Position, limit: usize) -> Result<Vec<Scored>> {
+fn literal(
+    db: &Connection,
+    query: &str,
+    center: Position,
+    limit: usize,
+    profile: &SearchProfile,
+) -> Result<Vec<Scored>> {
     let terms = search_words(query).collect::<Vec<_>>();
     if terms.is_empty() {
         return Ok(Vec::new());
     }
     let intent = categories::split(&terms);
     let mut results = Results {
+        profile,
         center,
         limit,
         best: BTreeMap::new(),
@@ -167,14 +195,15 @@ fn expression(terms: &[&str]) -> String {
 
 // Both search paths compete for the same bounded top list. A SQL LIMIT
 // before ranking would discard nearby branches with larger IDs.
-struct Results {
+struct Results<'a> {
+    profile: &'a SearchProfile,
     center: Position,
     limit: usize,
     best: BTreeMap<Rank, SearchHit>,
     retained: HashMap<i64, Rank>,
 }
 
-impl Results {
+impl Results<'_> {
     fn collect(
         &mut self,
         mut rows: Rows<'_>,
@@ -183,6 +212,7 @@ impl Results {
         by_category: bool,
     ) -> Result<()> {
         let Self {
+            profile,
             center,
             limit,
             best,
@@ -209,7 +239,10 @@ impl Results {
                 if key.starts_with(query) { 330 } else { 300 }
             };
             let distance_m = distance(*center, position);
-            let rank = (Reverse(score), distance_m, id);
+            let feature_id = FeatureId::from_raw(id).context("invalid place ID")?;
+            let ranking_m =
+                ranking::ranking_distance(profile, feature_id, category, score, distance_m);
+            let rank = (Reverse(score), ranking_m, id);
             if best.len() == *limit
                 && best
                     .last_key_value()
@@ -228,7 +261,7 @@ impl Results {
             best.insert(
                 rank,
                 SearchHit {
-                    feature_id: FeatureId::from_raw(id).context("invalid place ID")?,
+                    feature_id,
                     name: name.map(str::to_owned),
                     matched_key: key.to_owned(),
                     category,

@@ -7,7 +7,14 @@ fn search(
     center: Position,
     limit: usize,
 ) -> Result<Vec<SearchHit>> {
-    super::search(db, &mut None, query, center, limit)
+    super::search(
+        db,
+        &mut None,
+        query,
+        center,
+        limit,
+        &SearchProfile::default(),
+    )
 }
 
 const CENTER: Position = Position {
@@ -45,6 +52,72 @@ fn add(
             "INSERT INTO search_names VALUES (?,?)",
             params![search_key(key), id],
         )?;
+    }
+    Ok(())
+}
+
+#[test]
+fn familiarity_ranks_before_limiting_but_keeps_real_distances() -> Result<()> {
+    use rowan_user::{Interaction, UserData};
+    let mut db = fixture()?;
+    let mut user = UserData::open(":memory:")?;
+    for n in 1..=12 {
+        add(
+            &db,
+            n * 4,
+            "Пятёрочка",
+            "supermarket",
+            CENTER.lon_e7 + 90_000 + n as i32 * 4000,
+            &[],
+        )?;
+    }
+    format::build_name_index(&db)?;
+    let favorite = FeatureId::from_raw(48).unwrap();
+    for day in 0..12 {
+        user.record(favorite, Interaction::View, day * 86400)?;
+    }
+    let profile = user.search_profile(11 * 86400)?;
+    let mut dictionary = None;
+    for query in ["пятерочка", "пятерчока", "pyaterochka", "магазин пятерочка"]
+    {
+        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 2, &profile)?;
+        assert_eq!(hits[0].feature_id, favorite, "{query}");
+        assert!(hits[0].distance_m > hits[1].distance_m);
+        assert_eq!(hits[1].feature_id.raw(), 4);
+    }
+    let moved = Position {
+        lon_e7: CENTER.lon_e7 - 1_500_000,
+        ..CENTER
+    };
+    let hits = super::search(&mut db, &mut dictionary, "пятерочка", moved, 1, &profile)?;
+    assert_eq!(hits[0].feature_id.raw(), 4);
+    Ok(())
+}
+
+#[test]
+fn bookmark_only_breaks_relevant_ties_and_respects_service_limits() -> Result<()> {
+    let mut db = fixture()?;
+    let mut user = rowan_user::UserData::open(":memory:")?;
+    for (id, name, category, offset) in [
+        (4, "Север", "cafe", 90_000),
+        (8, "Север", "cafe", 110_000),
+        (12, "Северное сияние", "cafe", 100),
+        (16, "Банк", "atm", 20_000),
+        (20, "Банк", "atm", 50_000),
+        (24, "Лавка", "bench", 10_000),
+        (28, "Лавка", "bench", 11_000),
+    ] {
+        add(&db, id, name, category, CENTER.lon_e7 + offset, &[])?;
+        if [8, 12, 20, 28].contains(&id) {
+            user.set_bookmark(FeatureId::from_raw(id).unwrap(), true)?
+        }
+    }
+    format::build_name_index(&db)?;
+    let profile = user.search_profile(0)?;
+    for (query, expected) in [("север", 8), ("банкомат", 16), ("скамейка", 24)]
+    {
+        let hits = super::search(&mut db, &mut None, query, CENTER, 1, &profile)?;
+        assert_eq!(hits[0].feature_id.raw(), expected, "{query}");
     }
     Ok(())
 }
@@ -307,7 +380,7 @@ fn category_words_remain_searchable_as_names() -> Result<()> {
     let mut ids = hits.iter().map(|h| h.feature_id.raw()).collect::<Vec<_>>();
     ids.sort_unstable();
     assert_eq!(ids, [4, 8, 12]);
-    assert!(literal(&db, "аптекам", CENTER, 10)?.is_empty());
+    assert!(literal(&db, "аптекам", CENTER, 10, &SearchProfile::default())?.is_empty());
     assert!(search(&mut db, "аптекаммм", CENTER, 10)?.is_empty());
     Ok(())
 }
@@ -326,10 +399,11 @@ fn transliterate_overlapping_vowels_and_reuse_the_regional_dictionary() -> Resul
     add(&db, 8, "Россия", "hotel", CENTER.lon_e7, &[])?;
     format::build_name_index(&db)?;
     let mut dictionary = None;
-    super::search(&mut db, &mut dictionary, "пет", CENTER, 5)?;
+    let profile = SearchProfile::default();
+    super::search(&mut db, &mut dictionary, "пет", CENTER, 5, &profile)?;
     assert!(dictionary.is_none());
     for (query, id) in [("petropavlovskaya krepost", 4), ("rossiya", 8)] {
-        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 5)?;
+        let hits = super::search(&mut db, &mut dictionary, query, CENTER, 5, &profile)?;
         assert_eq!(
             hits.first().map(|hit| hit.feature_id.raw()),
             Some(id),
