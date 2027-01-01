@@ -54,7 +54,9 @@ The [OpenStreetMap credit](https://www.openstreetmap.org/copyright) appears at s
 
 ## Search
 
-Tap the bottom search bar to open full-screen search. Choose a category, swipe to History or type at least two letters or digits. Results use the current map center and local personalization settings. Choose a category, tap “На карте” or submit with the keyboard to see results on the map.
+Tap the bottom search bar to open full-screen search. Choose a category, swipe to History or type at least two letters or digits. Choose a category, tap “На карте” or submit with the keyboard to see results on the map.
+
+Search ranks nearby matches from the device position when it is visible on the map, otherwise from the area being explored. Personalization still applies. Distances in results and cards are straight-line distances from the device, even when browsing another neighborhood. Without a fresh fix, results use the map center and cards omit the distance. Opening search never requests location permission.
 
 The editor lists up to 30 matches. Map searches reserve space for those ranked results and supplement them with relevant places across the visible area. The budget depends on screen size and is capped at 200. Large icons yield to small dots when they would overlap.
 

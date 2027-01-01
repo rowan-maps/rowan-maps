@@ -11,10 +11,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.location.LocationComponentConstants
 import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.Style
 import org.maplibre.android.style.expressions.Expression as Expr
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory.*
 import org.maplibre.android.style.layers.SymbolLayer
@@ -146,13 +148,20 @@ internal class SearchMarkers(
         // in-memory result set into fresh tiles at every zoom level.
         val options = GeoJsonOptions().withMaxZoom(12)
         data = GeoJsonSource(source, collection, options).also(style::addSource)
-        style.addLayer(CircleLayer(circles, source).withProperties(
+        // A nearby result can be at exactly the GPS position. Keep the
+        // user's dot above it, including when the fix preceded the search.
+        val location = LocationComponentConstants.BACKGROUND_LAYER
+        val hasLocation = style.getLayer(location) != null
+        fun add(layer: Layer) {
+            if (hasLocation) style.addLayerBelow(layer, location) else style.addLayer(layer)
+        }
+        add(CircleLayer(circles, source).withProperties(
             circleRadius(4.5f), circleColor(Expr.get("color")),
             circleStrokeWidth(1.5f), circleStrokeColor(if (dark) Color.DKGRAY else Color.WHITE),
         ))
         // Reserve icon space before placing labels. The GeoJSON already
         // follows relevance order; a unique sort key per label breaks batching.
-        style.addLayer(SymbolLayer(labels, source).withFilter(Expr.has("name")).withProperties(
+        add(SymbolLayer(labels, source).withFilter(Expr.has("name")).withProperties(
             symbolZOrder(Property.SYMBOL_Z_ORDER_SOURCE),
             textField(Expr.get("name")),
             textFont(arrayOf("OpenSans")), textSize(12.5f), textMaxWidth(8f),
@@ -161,7 +170,7 @@ internal class SearchMarkers(
             textColor(places.textColor.expression ?: Expr.literal(if (dark) "#edf2fa" else "#202939")),
             places.textHaloColor, places.textHaloWidth,
         ))
-        style.addLayer(SymbolLayer(symbols, source).withFilter(Expr.has("icon")).withProperties(
+        add(SymbolLayer(symbols, source).withFilter(Expr.has("icon")).withProperties(
             iconImage(Expr.get("icon")), iconSize(1.55f),
             iconAllowOverlap(true), iconIgnorePlacement(false), iconPadding(1f),
         ))

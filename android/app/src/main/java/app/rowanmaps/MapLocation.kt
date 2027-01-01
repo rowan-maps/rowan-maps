@@ -45,11 +45,12 @@ internal fun resumeFollowing(following: Boolean, paused: Long, now: Long) =
 internal fun resumeHeading(following: Boolean, heading: Boolean, paused: Long, now: Long) =
     following && heading && paused > 0 && now - paused in 0..TimeUnit.DAYS.toMillis(1)
 
+// Android throttles approximate updates to roughly one per ten minutes.
+private fun fixLifetime(approximate: Boolean) = if (approximate) 600_000L else 60_000L
+
 internal fun Location.usableFix(now: Long, previous: Location?, approximate: Boolean = false): Boolean {
-    // Android throttles approximate updates to roughly one per ten minutes.
-    val lifetime = if (approximate) 600L else 60L
     if (!hasAccuracy() || !accuracy.isFinite() || accuracy < 0 ||
-        now - elapsedRealtimeNanos !in 0..TimeUnit.SECONDS.toNanos(lifetime)) return false
+        now - elapsedRealtimeNanos !in 0..TimeUnit.MILLISECONDS.toNanos(fixLifetime(approximate))) return false
     if (previous == null) return true
     val elapsed = elapsedRealtimeNanos - previous.elapsedRealtimeNanos
     return elapsed >= 0 && (accuracy <= previous.accuracy + 50 || elapsed > TimeUnit.SECONDS.toNanos(15))
@@ -77,6 +78,7 @@ internal class MapLocation(
     var headingUp by mutableStateOf(false)
         private set
     private var fix: Location? = null
+    private var expiry: Job? = null
     private var timeout: Job? = null
     var following by mutableStateOf(false)
         private set
@@ -200,8 +202,16 @@ internal class MapLocation(
     }
 
     private fun hide() {
+        expiry?.cancel()
+        picker.userPosition = null
         fix = null
-        if (component.isLocationComponentActivated) component.isLocationComponentEnabled = false
+        hideMarker()
+    }
+
+    private fun hideMarker() {
+        if (component.isLocationComponentActivated && component.isLocationComponentEnabled) {
+            component.isLocationComponentEnabled = false
+        }
     }
 
     override fun onProviderDisabled(provider: String) {
@@ -213,16 +223,24 @@ internal class MapLocation(
 
     @SuppressLint("MissingPermission")
     override fun onLocationChanged(location: Location) {
-        if (!active || !context.hasLocationPermission() ||
-            !location.usableFix(SystemClock.elapsedRealtimeNanos(), fix, approximate)) return
+        val now = SystemClock.elapsedRealtimeNanos()
+        if (!active || !context.hasLocationPermission() || !location.usableFix(now, fix, approximate)) return
         val point = LatLng(location.latitude, location.longitude)
-        if (!picker.region.bounds.contains(point)) {
+        val inside = picker.region.bounds.contains(point)
+        if (!inside) {
             if (requested) notify("Вы за пределами установленной карты")
             browse()
-            hide()
-            return
+            hideMarker()
         }
+        // Even outside the installed region the fix is useful for distances.
         fix = location
+        picker.userPosition = point
+        expiry?.cancel()
+        expiry = context.lifecycleScope.launch {
+            delay(fixLifetime(approximate) - TimeUnit.NANOSECONDS.toMillis(now - location.elapsedRealtimeNanos))
+            picker.userPosition = null
+        }
+        if (!inside) return
         if (!component.isLocationComponentActivated) {
             val blue = 0xff2879f6.toInt()
             val options = LocationComponentOptions.builder(context)
@@ -230,7 +248,7 @@ internal class MapLocation(
                 .accuracyColor(blue).accuracyAlpha(0.16f)
                 .bearingDrawable(R.drawable.location_sector).bearingOnTop(false)
                 .compassAnimationEnabled(true)
-                .enableStaleState(true).staleStateTimeout(if (approximate) 600_000L else 60_000L).build()
+                .enableStaleState(true).staleStateTimeout(fixLifetime(approximate)).build()
             component.activateLocationComponent(LocationComponentActivationOptions.builder(context, style)
                 .useDefaultLocationEngine(false).locationComponentOptions(options).build())
             if (context.getSystemService(SensorManager::class.java)?.hasCompass() == true) {

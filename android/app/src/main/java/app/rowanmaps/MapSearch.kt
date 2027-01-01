@@ -32,16 +32,29 @@ internal fun SearchFlow(picker: MapSelection, close: () -> Unit) {
     var editing by rememberSaveable { mutableStateOf(true) }
     var generation by rememberSaveable { mutableIntStateOf(0) }
     var center by rememberSaveable { mutableStateOf(picker.map.cameraPosition.target ?: picker.region.bounds.center) }
+    // Refresh visible distances on every fix, but don't reorder the list
+    // or rebuild its markers for small GPS fluctuations.
+    val position = picker.userPosition?.takeIf { picker.region.bounds.contains(it) }
+    var rankingPosition by remember { mutableStateOf(position) }
+    LaunchedEffect(position) {
+        val previous = rankingPosition
+        if (previous == null || position == null || previous.distanceTo(position) >= 25.0) rankingPosition = position
+    }
     val showingCard = picker.selected != null
     // Keep the result set and list state alive behind the card and the editor.
     if (query.isNotEmpty()) key(generation) {
-        MapResults(picker, query, center, visible = !editing && !showingCard, edit = {
+        MapResults(picker, query, center, rankingPosition, visible = !editing && !showingCard, edit = {
             center = picker.map.cameraPosition.target ?: center
             editing = true
         }, close = close)
     }
     if (editing && !showingCard) editorState.SaveableStateProvider("input") {
-        SearchScreen(picker, query, center.coordinates(), showOnMap = {
+        val map = picker.map
+        val density = LocalDensity.current
+        val viewport = SearchViewport(map.width.toInt(), map.height.toInt(),
+            WindowInsets.statusBars.getTop(density), map.height.toInt() - WindowInsets.navigationBars.getBottom(density))
+        val focus = viewport.rankFrom(center, rankingPosition, project = map.projection::toScreenLocation)
+        SearchScreen(picker, query, focus.coordinates(), showOnMap = {
             editorState.removeState("input")
             query = it
             generation++
@@ -55,7 +68,7 @@ internal fun SearchFlow(picker: MapSelection, close: () -> Unit) {
 
 @Composable
 private fun MapResults(
-    picker: MapSelection, query: String, origin: LatLng, visible: Boolean,
+    picker: MapSelection, query: String, origin: LatLng, position: LatLng?, visible: Boolean,
     edit: () -> Unit, close: () -> Unit,
 ) {
     val map = picker.map
@@ -65,6 +78,7 @@ private fun MapResults(
     var rows by remember { mutableStateOf<List<SearchResult>?>(null) }
     var markers by remember { mutableStateOf<MarkerWindow?>(null) }
     var displayedBounds by remember { mutableStateOf<LatLngBounds?>(null) }
+    var displayedPosition by remember { mutableStateOf<LatLng?>(null) }
     var failed by remember(bounds) { mutableStateOf(false) }
     // Refit on a new map view (notably rotation), unless the user chose an area.
     var reference by remember(map) { mutableStateOf<CameraPosition?>(null) }
@@ -104,20 +118,23 @@ private fun MapResults(
         LaunchedEffect(markers, displayedBounds) {
             markers?.let { picker.searchMarkers.show(it) }
         }
-        LaunchedEffect(bounds, imeVisible, width, height, moving) {
-            if (imeVisible || moving || (rows != null && bounds == displayedBounds)) return@LaunchedEffect
+        LaunchedEffect(bounds, imeVisible, width, height, moving, position) {
+            if (imeVisible || moving || (rows != null && bounds == displayedBounds && position == displayedPosition)) return@LaunchedEffect
             try {
-                val area = bounds
-                val center = (area?.center ?: initialCenter).coordinates()
+                val initial = rows == null && bounds == null
                 val user = UserData.current()
-                val leaders = if (area == null) {
-                    picker.region.search(query, center, SEARCH_RESULT_LIMIT, user)
+                val leaders = if (initial) {
+                    val center = SearchViewport(width, height, top, height - bottom)
+                        .rankFrom(initialCenter, position, project = map.projection::toScreenLocation)
+                    picker.region.search(query, center.coordinates(), SEARCH_RESULT_LIMIT, user)
                 } else emptyList()
-                val sheet = if (area != null) stops[level] else if (level == 0) header else previewHeight(leaders.size)
+                // Expanding the list is not a request to shrink the search
+                // area to the narrow strip above it on the next GPS update.
+                val sheet = if (!initial) stops[level.coerceAtMost(1)] else if (level == 0) header else previewHeight(leaders.size)
                 val mapBottom = height - bottom - sheet
                 // A broad query should not zoom into a dense cluster when
                 // the leading places already fit on the user's map.
-                if (area == null && leaders.isNotEmpty()) {
+                if (initial && leaders.isNotEmpty()) {
                     val alreadyVisible = leaders.size == SEARCH_RESULT_LIMIT && leaders.all {
                         val point = map.projection.toScreenLocation(it.position.latLng())
                         point.x in 0f..width.toFloat() && point.y in top.toFloat()..mapBottom.toFloat()
@@ -127,26 +144,28 @@ private fun MapResults(
                 val camera = map.cameraPosition
                 reference = camera
                 val viewport = SearchViewport(width, height, top, mapBottom)
-                val box = area ?: viewport.bounds(map)
-                suspend fun searchBox(target: LatLngBounds): List<SearchResult> {
+                val box = bounds ?: viewport.bounds(map)
+                suspend fun searchBox(target: LatLngBounds, scale: Float = 1f): List<SearchResult> {
                     val grid = target.searchArea(width, mapBottom - top, density.density)
                     val budget = SEARCH_RESULT_LIMIT + grid.columns.toInt() * grid.rows.toInt()
-                    val pivot = if (target == box) center else target.center.coordinates()
-                    return picker.region.search(query, pivot, budget, user, grid)
+                    val fallback = if (initial && scale == 1f) initialCenter else target.center
+                    val pivot = viewport.rankFrom(fallback, position, scale, map.projection::toScreenLocation)
+                    return picker.region.search(query, pivot.coordinates(), budget, user, grid)
                 }
-                val allFound = area == null && leaders.size < SEARCH_RESULT_LIMIT
+                val allFound = initial && leaders.size < SEARCH_RESULT_LIMIT
                 val updated = if (allFound) leaders else searchBox(box)
                 // Include an offscreen ring in the same source. The renderer
                 // reveals these points during a pan or one full zoom-out step,
                 // before the next idle event. Only visible hits enter the list.
                 val step = (camera.zoom - map.minZoomLevel).coerceIn(0.0, 1.0)
                 val scale = 2.0.pow(step).toFloat()
-                val next = if (allFound || step == 0.0) updated else searchBox(viewport.bounds(map, scale))
+                val next = if (allFound || step == 0.0) updated else searchBox(viewport.bounds(map, scale), scale)
                 val surrounding = next.filterNot { box.contains(it.position.latLng()) }
-                if (rows != null) list.requestScrollToItem(0)
+                if (rows != null && bounds != displayedBounds) list.requestScrollToItem(0)
                 rows = updated
                 markers = MarkerWindow(updated + surrounding, next, scale, camera)
-                displayedBounds = area
+                displayedBounds = bounds
+                displayedPosition = position
                 failed = false
             } catch (cancelled: CancellationException) {
                 throw cancelled
@@ -204,6 +223,16 @@ private fun MapResults(
 internal class SearchViewport(
     private val width: Int, private val height: Int, private val top: Int, private val bottom: Int,
 ) {
+    // Test in screen space: the bounding box of a rotated map includes
+    // offscreen corners, and part of the map is covered by the sheet.
+    fun rankFrom(center: LatLng, user: LatLng?, scale: Float = 1f, project: (LatLng) -> PointF): LatLng {
+        if (user == null) return center
+        val point = project(user)
+        val x = width / 2f + (point.x - width / 2f) / scale
+        val y = height / 2f + (point.y - height / 2f) / scale
+        return if (x in 0f..width.toFloat() && y in top.toFloat()..bottom.toFloat()) user else center
+    }
+
     // MapLibre zooms around the full view's center, not the visible portion.
     fun corners(scale: Float): List<PointF> {
         val cx = width / 2f

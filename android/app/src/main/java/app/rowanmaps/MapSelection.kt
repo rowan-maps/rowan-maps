@@ -90,6 +90,8 @@ internal class MapSelection(
     val dark: Boolean,
     private val density: Float,
 ) {
+    // Foreground fix only. Unlike the camera, this is never saved or restored.
+    var userPosition by mutableStateOf<LatLng?>(null)
     var selected by mutableStateOf<Selection?>(null)
         private set
     var options by mutableStateOf(emptyList<Selection>())
