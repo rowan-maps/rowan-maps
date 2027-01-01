@@ -82,7 +82,11 @@ fn rings(mut parts: Vec<&[i64]>, nodes: &Nodes) -> Result<Vec<LineString>> {
     Ok(result)
 }
 
-pub fn area_position(outer: Vec<&[i64]>, inner: Vec<&[i64]>, nodes: &Nodes) -> Result<Position> {
+pub fn resolve_area(
+    outer: Vec<&[i64]>,
+    inner: Vec<&[i64]>,
+    nodes: &Nodes,
+) -> Result<(Position, MultiPolygon)> {
     let mut polygons: Vec<_> = rings(outer, nodes)?
         .into_iter()
         .map(|ring| Polygon::new(ring, vec![]))
@@ -109,7 +113,7 @@ pub fn area_position(outer: Vec<&[i64]>, inner: Vec<&[i64]>, nodes: &Nodes) -> R
         )),
         "rounded point outside polygon"
     );
-    Ok(position)
+    Ok((position, area))
 }
 
 #[cfg(test)]

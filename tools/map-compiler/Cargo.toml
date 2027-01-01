@@ -16,6 +16,7 @@ osmpbf = "0.3.8"
 pmtiles = { workspace = true, features = ["iter", "write"] }
 rowan-features.workspace = true
 rowan-region = { path = "../../core/region" }
+rstar = { version = "0.14", default-features = false }
 serde.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true

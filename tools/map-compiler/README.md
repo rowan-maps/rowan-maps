@@ -28,6 +28,8 @@ New v2 catalogs include `address_index_version=1` in `metadata`. Older catalogs 
 
 `addresses` is keyed by street ID, normalized house number and source feature ID. Nodes use their original coordinates; areas use an interior point. An address can use `addr:place` when `addr:street` is absent, even without a matching road. `localities` records explicit `addr:city` values. Semicolon-separated numbers are indexed separately. Read the original tags for display. Address records alone do not generate POI markers.
 
+Catalogs with `place_address_version=1` also have `place_addresses`, keyed by street and place IDs. A null `building_id` means the place supplies its own `addr:street` or `addr:place`. Otherwise `building_id` identifies the source of a weaker search hint. The compiler tests eligible business and venue anchors against numbered building polygons, excluding boundaries and courtyard holes. Conflicting street names or house numbers suppress inference. A place with its own house number or full address does not inherit a street. Original OSM tags remain authoritative.
+
 ## Region validation
 
 `validate --region <directory>` checks the manifest version, file sizes, SHA-256 digests and metadata before running the same checks as the standalone three-file command:
