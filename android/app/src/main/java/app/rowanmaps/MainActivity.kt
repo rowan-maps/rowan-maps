@@ -136,7 +136,11 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (picker != null && planning) {
-                    RoutePlanner(picker)
+                    RoutePlanner(picker, location) {
+                        if (!hasLocationPermission()) {
+                            requestLocation.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
+                        }
+                    }
                 }
                 message?.let {
                     BasicText(

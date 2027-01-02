@@ -42,6 +42,8 @@ pub struct Progress {
     /// Indices are zero-based. Segment and step refer to the current leg.
     pub leg_index: usize,
     pub segment_index: usize,
+    /// Matched fraction from segment_index to the next shape vertex, in [0, 1].
+    pub segment_fraction: f64,
     pub step_index: usize,
     pub traveled_m: f64,
     pub remaining_m: f64,
@@ -70,6 +72,7 @@ impl Navigation {
             status: Status::Uncertain,
             leg_index: 0,
             segment_index: track.legs[0].segments[0].index,
+            segment_fraction: 0.,
             step_index: track.legs[0].segments[0].step,
             traveled_m: 0.,
             remaining_m: track.distance,
@@ -142,6 +145,7 @@ impl Navigation {
             p.remaining_m = (self.track.distance - candidate.along).max(0.);
             p.remaining_s = (self.track.duration - candidate.elapsed).max(0.);
             p.segment_index = candidate.index;
+            p.segment_fraction = candidate.fraction;
             p.step_index = candidate.step;
         }
         if leg.end_m - candidate.along > leg.stop_radius_m
@@ -153,11 +157,16 @@ impl Navigation {
         if let Some(next) = self.track.legs.get(p.leg_index + 1) {
             p.leg_index += 1;
             p.segment_index = next.segments[0].index;
+            p.segment_fraction = 0.;
             p.step_index = next.segments[0].step;
             p.traveled_m = leg.end_m;
             p.remaining_m = self.track.distance - leg.end_m;
             p.remaining_s = self.track.duration - leg.end_s;
         } else if self.near_destination {
+            let last = &leg.segments[leg.segments.len() - 1];
+            p.segment_index = last.index;
+            p.segment_fraction = 1.;
+            p.step_index = last.step;
             p.status = Status::Arrived;
             p.traveled_m = self.track.distance;
             p.remaining_m = 0.;

@@ -25,6 +25,8 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.location.LocationComponentActivationOptions
@@ -77,7 +79,9 @@ internal class MapLocation(
     private var compass: MapCompass? = null
     var headingUp by mutableStateOf(false)
         private set
-    private var fix: Location? = null
+    // Navigation needs the timestamp and accuracy even when coordinates repeat.
+    private val latest = MutableStateFlow<Location?>(null)
+    val fixes = latest.asStateFlow()
     private var expiry: Job? = null
     private var timeout: Job? = null
     var following by mutableStateOf(false)
@@ -192,7 +196,7 @@ internal class MapLocation(
                 manager.requestLocationUpdates(provider, 2000L, 0f, this, Looper.getMainLooper())
             }
             val last = providers.filter(manager::isProviderEnabled).mapNotNull(manager::getLastKnownLocation)
-                .filter { it.usableFix(SystemClock.elapsedRealtimeNanos(), fix, approximate) }
+                .filter { it.usableFix(SystemClock.elapsedRealtimeNanos(), latest.value, approximate) }
                 .minByOrNull { it.accuracy }
             if (last != null) onLocationChanged(last)
         } catch (_: SecurityException) {
@@ -204,7 +208,7 @@ internal class MapLocation(
     private fun hide() {
         expiry?.cancel()
         picker.userPosition = null
-        fix = null
+        latest.value = null
         hideMarker()
     }
 
@@ -224,7 +228,7 @@ internal class MapLocation(
     @SuppressLint("MissingPermission")
     override fun onLocationChanged(location: Location) {
         val now = SystemClock.elapsedRealtimeNanos()
-        if (!active || !context.hasLocationPermission() || !location.usableFix(now, fix, approximate)) return
+        if (!active || !context.hasLocationPermission() || !location.usableFix(now, latest.value, approximate)) return
         val point = LatLng(location.latitude, location.longitude)
         val inside = picker.region.bounds.contains(point)
         if (!inside) {
@@ -233,12 +237,13 @@ internal class MapLocation(
             hideMarker()
         }
         // Even outside the installed region the fix is useful for distances.
-        fix = location
+        latest.value = location
         picker.userPosition = point
         expiry?.cancel()
         expiry = context.lifecycleScope.launch {
             delay(fixLifetime(approximate) - TimeUnit.NANOSECONDS.toMillis(now - location.elapsedRealtimeNanos))
             picker.userPosition = null
+            latest.value = null
         }
         if (!inside) return
         if (!component.isLocationComponentActivated) {

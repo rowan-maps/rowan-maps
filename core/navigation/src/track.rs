@@ -33,6 +33,7 @@ pub(super) struct Segment {
 
 pub(super) struct Candidate {
     pub index: usize,
+    pub fraction: f64,
     pub step: usize,
     pub along: f64,
     pub elapsed: f64,
@@ -198,6 +199,7 @@ impl PreparedLeg {
                 score = cost;
                 best = Some(Candidate {
                     index: s.index,
+                    fraction,
                     step: s.step,
                     along,
                     elapsed: s.start_s + fraction * s.duration,
