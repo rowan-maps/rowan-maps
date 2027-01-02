@@ -50,6 +50,8 @@ Catalogs with `place_address_version=1` also have `place_addresses`, keyed by st
 
 ## Region validation
 
+`build` and `validate --region` require each source way accessible to cars, bicycles or pedestrians in the graph to appear as a line in `streets` or, for ferries, `ferries` at the highest basemap zoom. Failures list example OSM way IDs. Corridors, elevators, ladders and footways that collapse into a single z14 grid cell are counted separately. This checks way identities, not individual segments or visibility at every scale. The reverse is intentionally not required: the map can show closed roads.
+
 `validate --region <directory>` checks the manifest version, file sizes, SHA-256 digests and metadata. For v2 it also checks the routing index, tile versions and offsets, node references and in-region administrative and timezone coverage. Existing v1 regions remain readable without a graph. Both versions also run the checks of the standalone three-file command:
 
 ```sh

@@ -22,6 +22,7 @@ const EDGE: u64 = 48;
 const COLUMNS: [u32; 3] = [90, 360, 1440];
 const TILE_MASK: u64 = (1 << 25) - 1;
 const ID_MASK: u64 = (1 << 21) - 1;
+const FERRY_USE: u64 = 41; // baldr::Use::kFerry
 
 pub fn build(input: &Path, program: &Path, cache: &Path, output: &Path) -> Result<()> {
     let temp = tempfile::tempdir_in(output.parent().context("missing routing directory")?)?;
@@ -137,6 +138,8 @@ fn pack(dir: &Path, output: &Path) -> Result<()> {
 
 struct Tile {
     offset: u64,
+    info: u64,
+    info_size: u64,
     nodes: u64,
     edges: u64,
     transitions: u64,
@@ -171,6 +174,8 @@ fn header(mut file: impl Read, id: u32, size: u64, offset: u64) -> Result<Tile> 
     );
     Ok(Tile {
         offset,
+        info: offset + offsets[2],
+        info_size: offsets[3] - offsets[2],
         nodes,
         edges,
         transitions,
@@ -180,7 +185,48 @@ fn header(mut file: impl Read, id: u32, size: u64, offset: u64) -> Result<Tile> 
     })
 }
 
-pub fn validate(path: &Path, bounds: [f64; 4]) -> Result<()> {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RouteLine {
+    Street,
+    Ferry,
+    // All parts of a footway must collapse into the same z14 grid cell.
+    Collapsed(u32, u32),
+}
+
+pub type Ways = HashMap<u64, RouteLine>;
+
+// EdgeInfoInner, followed by NameInfo records, encoded shape and up to
+// two extra high bytes of the OSM ID. Offsets are relative to EdgeInfo.
+fn edge_info(bytes: &[u8], offset: usize) -> Result<(u64, &[u8])> {
+    let mut record = bytes.get(offset..).context("invalid EdgeInfo offset")?;
+    let low = record.read_u32::<LE>()?;
+    let mid = record.read_u32::<LE>()? >> 24;
+    let fields = record.read_u32::<LE>()?;
+    let mut way = u64::from(low) | (u64::from(mid) << 32) | (u64::from(fields >> 20 & 255) << 40);
+    let start = (fields & 15) as usize * 4;
+    let end = start + (fields >> 4 & 65535) as usize;
+    let extra = (fields >> 28 & 3) as usize;
+    ensure!(
+        extra <= 2 && end + extra <= record.len(),
+        "invalid EdgeInfo length"
+    );
+    for (i, byte) in record[end..end + extra].iter().enumerate() {
+        way |= u64::from(*byte) << (48 + i * 8);
+    }
+    Ok((way, &record[start..end]))
+}
+
+fn grid_cell(lon: f64, lat: f64) -> (u32, u32) {
+    // Tilemaker truncates coordinates at extent 4096 on the z14 basemap.
+    let scale = f64::from(4096 << 14);
+    let y = lat.to_radians().tan().asinh() / std::f64::consts::PI;
+    (
+        ((lon + 180.) / 360. * scale) as u32,
+        ((1. - y) / 2. * scale) as u32,
+    )
+}
+
+pub fn validate(path: &Path, bounds: [f64; 4]) -> Result<Ways> {
     let input = File::open(path)?;
     let length = input.metadata()?.len();
     let max_tiles: u32 = COLUMNS.iter().map(|n| n * n / 2).sum();
@@ -236,8 +282,13 @@ pub fn validate(path: &Path, bounds: [f64; 4]) -> Result<()> {
     ensure!(terminator == [0; 1024], "invalid routing.tar terminator");
     let mut covered = false;
     let [west, south, east, north] = bounds;
-    for tile in tiles.values() {
+    let mut ways = Ways::new();
+    for (&id, tile) in &tiles {
+        file.seek(SeekFrom::Start(tile.info))?;
+        let mut info = Vec::new();
+        file.by_ref().take(tile.info_size).read_to_end(&mut info)?;
         file.seek(SeekFrom::Start(tile.offset + HEADER))?;
+        let mut nodes = Vec::with_capacity(tile.nodes as usize);
         for _ in 0..tile.nodes {
             let coords = file.read_u64::<LE>()?;
             let links = file.read_u64::<LE>()?;
@@ -253,6 +304,7 @@ pub fn validate(path: &Path, bounds: [f64; 4]) -> Result<()> {
             let degrees = |bits: u64| ((bits & 0x3fffff) * 10 + ((bits >> 22) & 15)) as f64 / 1e7;
             let lat = tile.lat + degrees(coords);
             let lon = tile.lon + degrees(coords >> 26);
+            nodes.push(((links & ID_MASK) + count, grid_cell(lon, lat)));
             if (west..=east).contains(&lon) && (south..=north).contains(&lat) {
                 let admin = (links >> 28) & 4095;
                 ensure!(
@@ -267,6 +319,7 @@ pub fn validate(path: &Path, bounds: [f64; 4]) -> Result<()> {
             }
         }
         // Check every cross-tile reference, including hierarchy transitions.
+        let mut source = 0;
         for i in 0..tile.transitions + tile.edges {
             let end = file.read_u64::<LE>()?;
             let target = (end & TILE_MASK) as u32;
@@ -275,14 +328,57 @@ pub fn validate(path: &Path, bounds: [f64; 4]) -> Result<()> {
                 tiles.get(&target).is_some_and(|t| node < t.nodes),
                 "missing routing node {target}/{node}"
             );
-            if i >= tile.transitions {
-                file.seek_relative((EDGE - 8) as i64)?;
+            if i < tile.transitions {
+                continue;
+            }
+            let offset = file.read_u64::<LE>()? & ((1 << 25) - 1);
+            let usage = file.read_u64::<LE>()? >> 40 & 63;
+            let access = file.read_u64::<LE>()?;
+            let length = file.read_u64::<LE>()? >> 32 & 0xffffff;
+            let flags = file.read_u64::<LE>()?;
+            // Shortcuts have no original way. Check car, foot and bicycle
+            // access in both directions, including one-way roads.
+            if flags & (1 << 60) != 0 || (access | (access >> 12)) & 7 == 0 {
+                continue;
+            }
+            let (way, shape) = edge_info(&info, offset as usize)
+                .with_context(|| format!("routing tile {id}, edge {}", i - tile.transitions))?;
+            ensure!(way != 0, "missing OSM way in routing tile {id}");
+            let mut line = if usage == FERRY_USE {
+                RouteLine::Ferry
+            } else {
+                RouteLine::Street
+            };
+            // Valhalla rounds sub-metre lengths up to 1 m. Only use the
+            // precise node positions if the shape has just two lat/lon pairs
+            // (four terminating varint bytes), with no intermediate bends.
+            if length == 1
+                && target == id
+                && line == RouteLine::Street
+                && shape.iter().filter(|b| **b < 128).count() == 4
+            {
+                while source < nodes.len() && nodes[source].0 <= i - tile.transitions {
+                    source += 1;
+                }
+                let (_, (x, y)) = *nodes.get(source).context("missing routing source node")?;
+                if (x, y) == nodes[node as usize].1 {
+                    line = RouteLine::Collapsed(x, y);
+                }
+            }
+            let previous = ways.entry(way).or_insert(line);
+            if *previous != line {
+                ensure!(
+                    *previous != RouteLine::Ferry && line != RouteLine::Ferry,
+                    "inconsistent ferry classification for way/{way}"
+                );
+                *previous = RouteLine::Street;
             }
         }
     }
     ensure!(covered, "no routable nodes inside region bounds");
+    ensure!(!ways.is_empty(), "no accessible routing ways");
     println!("Validated {} Valhalla tiles", tiles.len());
-    Ok(())
+    Ok(ways)
 }
 
 #[cfg(test)]
@@ -309,6 +405,12 @@ mod tests {
             let error = validate(&graph, bounds).unwrap_err();
             assert!(format!("{error:#}").contains(expected), "{error:#}");
         }
+        let mut bytes = *original;
+        let offset = (HEADER + 2 * NODE + 8) as usize;
+        bytes[offset..offset + 4].fill(255);
+        fs::write(tiles.join("0/003/382.gph"), bytes)?;
+        pack(&tiles, &graph)?;
+        assert!(format!("{:#}", validate(&graph, bounds).unwrap_err()).contains("EdgeInfo"));
         Ok(())
     }
 }
