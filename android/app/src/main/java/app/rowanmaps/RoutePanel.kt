@@ -122,7 +122,9 @@ internal fun RoutePanel(
                         CardButton("Назад", Glyph.Back, ink, back)
                         Spacer(Modifier.width(4.dp))
                     }
-                    if (small) Column(Modifier.weight(1f).clickable(enabled = !plan.started) { plan.collapsed = false }) {
+                    if (small) Column(Modifier.weight(1f).clickable(enabled = live == null || (!live.arrived && live.notice == null)) {
+                        if (plan.started) plan.showSteps = true else plan.collapsed = false
+                    }) {
                         if (live == null) {
                             Text(current.duration(), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                             Text(current.details(), fontSize = 14.sp)

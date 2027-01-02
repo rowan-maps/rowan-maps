@@ -38,6 +38,7 @@ internal class Plan(initial: List<RouteStop?>) {
     var selected by mutableIntStateOf(0)
     var collapsed by mutableStateOf(false)
     var started by mutableStateOf(false)
+    var showSteps by mutableStateOf(false)
 
     // A cached fix can be refined while the user is choosing a destination.
     // Ignore GPS jitter and never move a manually placed stop.
@@ -138,6 +139,9 @@ internal fun RoutePlanner(picker: MapSelection, location: MapLocation?, requestL
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val choosing = plan.onMap
         RouteMap(picker, stops, routes, selected, plan, live?.progress, if (choosing) 0 else height, surface, ink)
+        if (live != null) {
+            ManeuverGuide(routes[selected], plan, live, height, surface, ink, picker.dark)
+        }
         if (choosing) {
             Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
                 shape = CircleShape, color = surface, shadowElevation = 4.dp) {

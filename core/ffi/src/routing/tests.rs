@@ -28,6 +28,24 @@ fn response() -> serde_json::Value {
 }
 
 #[test]
+fn maneuvers_keep_the_street_and_distance_along_the_shape() {
+    let mut data = response();
+    let leg = &mut data["trip"]["legs"][0];
+    leg["shape"] = json!("??o}@o}@n}@?");
+    leg["maneuvers"] = json!([
+        {"type":1,"begin_shape_index":0,"end_shape_index":1,"time":10.0},
+        {"type":10,"begin_shape_index":1,"end_shape_index":2,"street_names":["Потёмкинская улица"],"time":5.5},
+        {"type":4,"begin_shape_index":2,"end_shape_index":2,"time":0}
+    ]);
+    let route = route_result(&request(), data.to_string()).unwrap();
+    let steps = &route.legs[0].steps;
+    assert_eq!(steps[1].maneuver, ManeuverKind::Right);
+    assert_eq!(steps[1].street.as_deref(), Some("Потёмкинская улица"));
+    assert!((steps[0].end_distance_m - 157.25).abs() < 0.1);
+    assert!((steps[1].end_distance_m - 268.45).abs() < 0.1);
+}
+
+#[test]
 fn requires_maneuvers_covering_the_shape() {
     let query: serde_json::Value =
         serde_json::from_str(&route_choices_request(&request()).unwrap()).unwrap();

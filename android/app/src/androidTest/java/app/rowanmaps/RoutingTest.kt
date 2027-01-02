@@ -3,6 +3,7 @@ package app.rowanmaps
 import androidx.test.platform.app.InstrumentationRegistry
 import app.rowanmaps.core.Coordinates
 import app.rowanmaps.core.NativeNavigation
+import app.rowanmaps.core.ManeuverKind
 import app.rowanmaps.core.NavigationStatus
 import app.rowanmaps.core.NavigationProgress
 import app.rowanmaps.core.RoutePolicy
@@ -31,18 +32,15 @@ class RoutingTest {
     )
 
     @Test
-    fun traveledLineEndsExactlyWhereRemainingLineStarts() {
+    fun navigationOnlyDrawsTheRemainingLegsFromTheMatchedPoint() {
         fun point(lon: Double) = Point.fromLngLat(lon, 60.0)
         val legs = listOf(listOf(point(30.0), point(30.01)), listOf(point(30.02), point(30.04)))
         val progress = NavigationProgress(NavigationStatus.TRACKING, 1u, 0u, 0.25, 0u, 0.0, 0.0, 0.0)
-        val (past, ahead) = splitRoute(legs, progress)
-        assertEquals(legs.first(), past.first())
-        assertEquals(2, past.size)
-        assertEquals(30.025, past.last().last().longitude(), 1e-8)
-        assertEquals(past.last().last(), ahead.single().first())
+        val ahead = remainingRoute(legs, progress)
+        assertEquals(30.025, ahead.single().first().longitude(), 1e-8)
         assertEquals(legs.last().last(), ahead.single().last())
-        assertTrue(splitRoute(legs, progress.copy(segmentFraction = 1.0)).second.isEmpty())
-        assertTrue(splitRoute(legs, progress.copy(legIndex = 0u, segmentFraction = 0.0)).first.isEmpty())
+        assertTrue(remainingRoute(legs, progress.copy(segmentFraction = 1.0)).isEmpty())
+        assertEquals(legs, remainingRoute(legs, progress.copy(legIndex = 0u, segmentFraction = 0.0)))
     }
 
     @Test
@@ -92,6 +90,27 @@ class RoutingTest {
             assertTrue(routes.map { it.legs.single().shape }.distinct().size > 1)
         }
         assertThrows(IllegalStateException::class.java) { runBlocking { routing.route(request) } }
+    }
+
+    @Test
+    fun nearbyTurnsAdvanceWithoutCrossingARequiredStop() {
+        val turns = listOf(
+            Maneuver(0, 1, 200.0, ManeuverKind.RIGHT, "Потёмкинская улица"),
+            Maneuver(0, 2, 337.0, ManeuverKind.LEFT, "Шпалерная улица"),
+            Maneuver(0, 3, 380.0, null, "Остановка"),
+            Maneuver(1, 1, 400.0, ManeuverKind.RIGHT, "Литейный проспект"),
+        )
+        val progress = NavigationProgress(NavigationStatus.TRACKING, 0u, 0u, 0.0, 0u, 0.0, 500.0, 100.0)
+        val first = checkNotNull(guidance(turns, progress, TravelMode.CAR))
+        assertEquals(200.0, first.distance, 0.01)
+        assertEquals(turns[1], first.then)
+        assertEquals(null, guidance(turns, progress, TravelMode.WALKING)?.then)
+        val after = progress.copy(stepIndex = 1u, traveledM = 260.0)
+        assertEquals(77.0, checkNotNull(guidance(turns, after, TravelMode.CAR)).distance, 0.01)
+        val stop = checkNotNull(guidance(turns, after.copy(stepIndex = 2u), TravelMode.CAR))
+        assertEquals(turns[2], stop.next)
+        assertEquals(null, stop.then)
+        assertEquals(null, guidance(turns, after.copy(status = NavigationStatus.OFF_ROUTE), TravelMode.CAR))
     }
 
     @Test

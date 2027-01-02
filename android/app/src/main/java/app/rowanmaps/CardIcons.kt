@@ -24,6 +24,16 @@ import androidx.compose.ui.unit.dp
 import androidx.core.graphics.PathParser
 
 internal enum class Glyph(val path: String) {
+    Straight("M12 21V3M5 10l7-7 7 7"),
+    Turn("M5 21V11q0-4 4-4h12M16 2l5 5-5 5"),
+    Slight("M6 21v-4q0-3 2-5L18 3M10 3h8v8"),
+    Sharp("M5 21V7q0-6 5-3l10 10M12 14h8V6"),
+    Reverse("M5 21V9a7 7 0 0 1 14 0v8M14 12l5 5 4-5"),
+    Fork("M6 21v-5q0-4 3-6l10-7M12 2l7 1-1 7M6 8V3"),
+    CircleJunction("M12 22v-5a6 6 0 1 1 6-6h4m-4-4 4 4-4 4"),
+    Ferry("M3 19q2 3 6 0 3 3 6 0 4 3 6 0M6 16l-3-5 9-3 9 3-3 5M6 10V5h12v5M12 5V2"),
+    Stairs("M2 20h5v-5h5v-5h5V5h5"),
+    Finish("M5 22V3m0 1c5-5 9 5 15 0v10c-6 5-10-5-15 0"),
     Route("M5 15a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM19 3a3 3 0 1 0 0 6 3 3 0 1 0 0-6ZM8 18h10a3 3 0 1 0 0-6H6a3 3 0 1 1 0-6h10"),
     Swap("M7 20V4m-4 4 4-4 4 4m6-4v16m-4-4 4 4 4-4"),
     Grip("M4 8h16M4 12h16M4 16h16"),

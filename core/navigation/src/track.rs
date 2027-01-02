@@ -55,6 +55,18 @@ impl Vector {
     }
 }
 
+fn segment_geometry(origin: Position, target: Position) -> (f64, Vector, f64) {
+    let latitude = (f64::from(origin.lat_e7) + f64::from(target.lat_e7)) / 2e7;
+    let scale = 111_195. * latitude.to_radians().cos();
+    let vector = Vector::between(origin, target, scale);
+    (scale, vector, vector.dot(vector).sqrt())
+}
+
+/// Use the same distance scale for maneuver offsets and matched progress.
+pub fn segment_length_m(origin: Position, target: Position) -> f64 {
+    segment_geometry(origin, target).2
+}
+
 impl Track {
     pub fn new(legs: Vec<Leg>) -> Option<Self> {
         if legs.is_empty() {
@@ -86,10 +98,7 @@ impl Track {
                 for index in begin..end {
                     let origin = leg.shape[index];
                     let target = leg.shape[index + 1];
-                    let latitude = (f64::from(origin.lat_e7) + f64::from(target.lat_e7)) / 2e7;
-                    let longitude_scale = 111_195. * latitude.to_radians().cos();
-                    let vector = Vector::between(origin, target, longitude_scale);
-                    let length = vector.dot(vector).sqrt();
+                    let (longitude_scale, vector, length) = segment_geometry(origin, target);
                     if length < 0.001 {
                         continue;
                     }
