@@ -69,6 +69,7 @@ dependencies {
     implementation("androidx.compose.animation:animation:1.9.4")
     implementation("androidx.compose.material3:material3:1.4.0")
     implementation("org.maplibre.gl:android-sdk-opengl:13.9.0")
+    implementation("io.github.rallista:valhalla-mobile:0.6.6")
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     androidTestImplementation("androidx.test.ext:junit:1.3.0")
     androidTestImplementation("androidx.test:runner:1.7.0")

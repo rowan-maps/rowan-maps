@@ -160,6 +160,7 @@ fn mobile_bindings_preserve_ids_tags_and_optional_places() -> Result<()> {
     let path = dir.path().join("region").to_string_lossy().into_owned();
     let region = NativeRegion::open(path)?;
     assert_eq!(region.info().region_id, "basemap");
+    assert!(region.info().has_routing);
     assert!(matches!(region.lookup(7), Err(RegionError::InvalidId)));
     assert!(region.lookup(4000)?.is_none());
     let road = region.lookup(40_000_000_005)?.unwrap();
@@ -262,6 +263,8 @@ fn legacy_region_gets_the_same_search_without_rewriting_the_catalog() -> Result<
     });
     fs::write(file, serde_json::to_vec(&manifest)?)?;
     validate(&path, None)?;
+    let mobile = rowan_ffi::NativeRegion::open(path.to_string_lossy().into_owned())?;
+    assert!(!mobile.info().has_routing);
     let center = Position {
         lon_e7: 303_200_000,
         lat_e7: 599_300_000,

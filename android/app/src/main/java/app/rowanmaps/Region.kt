@@ -26,6 +26,7 @@ internal class Region(
     val markers: JSONObject,
     private val directory: File,
     private val reader: NativeRegion,
+    val routing: Routing?,
 ) : Closeable {
     val id get() = info.regionId
 
@@ -48,7 +49,13 @@ internal class Region(
         reader.savedAddress(featureId)
     }
 
-    override fun close() = reader.close()
+    override fun close() {
+        try {
+            routing?.close()
+        } finally {
+            reader.close()
+        }
+    }
 
     // The debug installer retains the previous map until MapLibre is ready.
     fun confirmInstall() {
@@ -76,7 +83,8 @@ internal fun Context.loadRegion(theme: String): Region? {
     try {
         val info = reader.info()
         val bounds = LatLngBounds.from(info.north, info.east, info.south, info.west)
-        return Region(info, bounds, style.toString(), markers, directory, reader)
+        val routing = if (info.hasRouting) Routing(File(directory, "routing.tar"), cacheDir) else null
+        return Region(info, bounds, style.toString(), markers, directory, reader, routing)
     } catch (error: Throwable) {
         reader.close()
         throw error
