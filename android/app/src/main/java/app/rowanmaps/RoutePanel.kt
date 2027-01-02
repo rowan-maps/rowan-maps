@@ -72,30 +72,28 @@ internal fun RoutePanel(
                 return@Column
             }
             val small = (plan.collapsed || plan.started) && current != null
-            val back: @Composable () -> Unit = {
-                CardButton("Назад", Glyph.Back, ink, { plan.back(exit) })
-                Spacer(Modifier.width(4.dp))
-            }
+            val back = { plan.back(exit) }
             if (!small) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        back()
-                        Column(Modifier.weight(1f).clickable { plan.draft = plan.stops }.padding(vertical = 4.dp)) {
+                        CardButton("Назад", Glyph.Back, ink, back)
+                        Column(
+                            Modifier.weight(1f).heightIn(min = 48.dp).clickable { plan.draft = plan.stops }.padding(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center,
+                        ) {
                             Text("Откуда: ${plan.stops.first()?.name}", color = ink.copy(alpha = .7f),
-                                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
+                                maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp)
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                Spacer(Modifier.width(16.dp))
                                 Text("Куда: ${plan.stops.last()?.name}", Modifier.weight(1f, false),
-                                    fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+                                    fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                                     maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                CardIcon(Glyph.Down, ink, Modifier.size(17.dp))
+                                CardIcon(Glyph.Down, ink, Modifier.size(16.dp))
                             }
-                            if (plan.stops.size > 2) Text("Остановки: ${plan.stops.size - 2}", fontSize = 13.sp)
+                            if (plan.stops.size > 2) Text("Остановки: ${plan.stops.size - 2}", fontSize = 12.sp)
                         }
                         CardButton("Поменять местами", Glyph.Swap, ink, { plan.applyStops(plan.stops.reversed()) })
-                        if (plan.stops.size < 20) CardButton("Добавить точку", Glyph.Plus, accent, {
-                            plan.draft = plan.stops
-                            plan.picking = -1
-                        })
                     }
                     Modes(plan, results, surface, accent)
                     when {
@@ -117,7 +115,10 @@ internal fun RoutePanel(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (small) back()
+                    if (small) {
+                        CardButton("Назад", Glyph.Back, ink, back)
+                        Spacer(Modifier.width(4.dp))
+                    }
                     if (small) Column(Modifier.weight(1f).clickable { plan.collapsed = false }) {
                         Text(current.duration(), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Text(current.details(), fontSize = 14.sp)
@@ -243,7 +244,7 @@ private fun ColumnScope.StopEditor(plan: Plan, stops: List<RouteStop?>, current:
             HorizontalDivider(color = ink.copy(alpha = .1f))
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+    Row(Modifier.align(Alignment.CenterHorizontally).horizontalScroll(rememberScrollState())) {
         if (stops.size < 20) TextButton(onClick = { plan.picking = -1 }) {
             CardIcon(Glyph.Plus, accent)
             Text("Добавить точку", color = accent)
