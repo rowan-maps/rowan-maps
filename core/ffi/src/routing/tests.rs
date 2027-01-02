@@ -1,0 +1,101 @@
+use super::*;
+
+fn request() -> RouteRequest {
+    RouteRequest {
+        stops: vec![
+            Coordinates {
+                lon_e7: 0,
+                lat_e7: 0,
+            },
+            Coordinates {
+                lon_e7: 10_000,
+                lat_e7: 0,
+            },
+        ],
+        mode: TravelMode::Car,
+        tolls: RoutePolicy::Avoid,
+        ferries: RoutePolicy::Forbid,
+    }
+}
+
+fn response() -> serde_json::Value {
+    let summary = json!({"length":0.111,"time":15.5,"has_toll":true,"has_ferry":false});
+    json!({"trip":{"status":0,"units":"kilometers","summary":summary,
+        "legs":[{"shape":"???o}@","summary":summary}]}})
+}
+
+#[test]
+fn preferences_are_not_hard_exclusions() {
+    let mut input = request();
+    let json: serde_json::Value = serde_json::from_str(&route_request(&input).unwrap()).unwrap();
+    let options = &json["costing_options"]["auto"];
+    assert_eq!(options["use_tolls"], 0);
+    assert!(options.get("exclude_tolls").is_none());
+    assert_eq!(options["exclude_ferries"], true);
+    let route = route_result(&input, response().to_string()).unwrap();
+    assert_eq!(route.summary.distance_m, 111);
+    assert_eq!(route.summary.duration_s, 15.5);
+    assert_eq!(route.legs[0].shape[1].lon_e7, 10_000);
+    input.tolls = RoutePolicy::Forbid;
+    assert!(matches!(
+        route_result(&input, response().to_string()),
+        Err(RouteError::Forbidden)
+    ));
+}
+
+#[test]
+fn checks_each_leg_even_when_trip_flags_look_safe() {
+    let mut data = response();
+    data["trip"]["legs"][0]["summary"]["has_ferry"] = json!(true);
+    assert!(matches!(
+        route_result(&request(), data.to_string()),
+        Err(RouteError::Forbidden)
+    ));
+}
+
+#[test]
+fn rejects_malformed_and_truncated_routes() {
+    for shape in ["", "??", "???", "???_", "???~~~~~~~~~@", "??!@"] {
+        let mut data = response();
+        data["trip"]["legs"][0]["shape"] = json!(shape);
+        assert!(
+            route_result(&request(), data.to_string()).is_err(),
+            "{shape}"
+        );
+    }
+    let mut input = request();
+    input.stops[1].lon_e7 = 400_000;
+    assert!(matches!(
+        route_result(&input, response().to_string()),
+        Err(RouteError::TooFar { stop: 1 })
+    ));
+    input.stops.insert(
+        1,
+        Coordinates {
+            lon_e7: 10_000,
+            lat_e7: 0,
+        },
+    );
+    assert!(route_result(&input, response().to_string()).is_err());
+}
+
+#[test]
+fn rejects_inconsistent_totals_and_empty_geometry() {
+    let mut data = response();
+    data["trip"]["summary"]["length"] = json!(5);
+    assert!(route_result(&request(), data.to_string()).is_err());
+    let mut data = response();
+    data["trip"]["legs"][0]["shape"] = json!("????");
+    let mut input = request();
+    input.stops[1].lon_e7 = 5000;
+    assert!(route_result(&input, data.to_string()).is_err());
+}
+
+#[test]
+fn rejects_unusable_stops_before_calling_the_engine() {
+    let mut input = request();
+    input.stops[0].lat_e7 = 900_000_001;
+    assert!(route_request(&input).is_err());
+    input.stops.remove(0);
+    assert!(route_request(&input).is_err());
+}

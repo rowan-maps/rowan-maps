@@ -51,6 +51,22 @@ pub struct Position {
     pub lat_e7: i32,
 }
 
+impl Position {
+    pub fn is_valid(self) -> bool {
+        (-900_000_000..=900_000_000).contains(&self.lat_e7)
+            && (-1_800_000_000..=1_800_000_000).contains(&self.lon_e7)
+    }
+
+    pub fn distance_m(self, other: Self) -> f64 {
+        let radians = |v: i32| (f64::from(v) / 1e7).to_radians();
+        let (lat1, lat2) = (radians(self.lat_e7), radians(other.lat_e7));
+        let dlon = radians(other.lon_e7) - radians(self.lon_e7);
+        let h = ((lat2 - lat1) * 0.5).sin().powi(2)
+            + lat1.cos() * lat2.cos() * (dlon * 0.5).sin().powi(2);
+        12_742_000.0 * h.sqrt().min(1.0).asin()
+    }
+}
+
 /// Geometry of the source feature, not the shape of its marker on the map.
 /// An OSM way can be a line or an area.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

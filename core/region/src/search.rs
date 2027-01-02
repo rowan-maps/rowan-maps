@@ -479,19 +479,10 @@ fn relevance(
 }
 
 fn validate_center(center: Position) -> Result<()> {
-    ensure!(
-        (-900_000_000..=900_000_000).contains(&center.lat_e7)
-            && (-1_800_000_000..=1_800_000_000).contains(&center.lon_e7),
-        "invalid search center"
-    );
+    ensure!(center.is_valid(), "invalid search center");
     Ok(())
 }
 
 fn distance(a: Position, b: Position) -> u32 {
-    let radians = |v: i32| (f64::from(v) / 1e7).to_radians();
-    let (lat1, lat2) = (radians(a.lat_e7), radians(b.lat_e7));
-    let dlon = radians(b.lon_e7) - radians(a.lon_e7);
-    let h =
-        ((lat2 - lat1) * 0.5).sin().powi(2) + lat1.cos() * lat2.cos() * (dlon * 0.5).sin().powi(2);
-    (12_742_000.0 * h.sqrt().min(1.0).asin()).round() as u32
+    a.distance_m(b).round() as u32
 }

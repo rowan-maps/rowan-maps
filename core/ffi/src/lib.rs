@@ -1,6 +1,8 @@
 //! Mobile bindings for the offline region reader.
 
 mod card;
+mod routing;
+pub use routing::*;
 mod user;
 pub use card::*;
 use rowan_features::{Category, FeatureId, GeometryType, OsmId, OsmType, Position};
@@ -69,10 +71,19 @@ pub enum Geometry {
     Area,
 }
 
-#[derive(uniffi::Record)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct Coordinates {
     pub lon_e7: i32,
     pub lat_e7: i32,
+}
+
+impl From<Coordinates> for Position {
+    fn from(point: Coordinates) -> Self {
+        Self {
+            lon_e7: point.lon_e7,
+            lat_e7: point.lat_e7,
+        }
+    }
 }
 
 impl From<Position> for Coordinates {
@@ -222,10 +233,7 @@ impl NativeRegion {
                 reason: error.to_string(),
             })?
             .unwrap_or_default();
-        let center = Position {
-            lon_e7: center.lon_e7,
-            lat_e7: center.lat_e7,
-        };
+        let center = Position::from(center);
         let bounds = area.map(|area| rowan_region::SearchBounds {
             west: area.south_west.lon_e7,
             south: area.south_west.lat_e7,
