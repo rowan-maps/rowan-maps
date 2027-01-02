@@ -72,9 +72,14 @@ internal fun RoutePanel(
                 return@Column
             }
             val small = (plan.collapsed || plan.started) && current != null
+            val back: @Composable () -> Unit = {
+                CardButton("Назад", Glyph.Back, ink, { plan.back(exit) })
+                Spacer(Modifier.width(4.dp))
+            }
             if (!small) {
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
+                        back()
                         Column(Modifier.weight(1f).clickable { plan.draft = plan.stops }.padding(vertical = 4.dp)) {
                             Text("Откуда: ${plan.stops.first()?.name}", color = ink.copy(alpha = .7f),
                                 maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 14.sp)
@@ -112,6 +117,7 @@ internal fun RoutePanel(
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (small) back()
                     if (small) Column(Modifier.weight(1f).clickable { plan.collapsed = false }) {
                         Text(current.duration(), fontSize = 21.sp, fontWeight = FontWeight.Bold)
                         Text(current.details(), fontSize = 14.sp)

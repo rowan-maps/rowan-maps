@@ -139,16 +139,14 @@ internal fun RoutePlanner(picker: MapSelection) {
                 shape = CircleShape, color = surface, shadowElevation = 4.dp) {
                 Text("Нажмите на точку карты", Modifier.padding(14.dp), color = ink)
             }
+            Surface(Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(14.dp),
+                shape = CircleShape, color = surface, shadowElevation = 4.dp) {
+                CardButton("Назад", Glyph.Back, ink, { plan.back(::exit) })
+            }
         } else {
             RoutePanel(plan, results, selected, surface, ink, accent,
                 Modifier.align(Alignment.BottomCenter).widthIn(max = 540.dp).fillMaxWidth()
                     .heightIn(max = maxHeight * 0.72f).onSizeChanged { height = it.height }, ::exit)
-        }
-        if (plan.draft == null || choosing) {
-            Surface(Modifier.align(Alignment.TopStart).statusBarsPadding().padding(12.dp),
-                shape = CircleShape, color = surface, shadowElevation = 4.dp) {
-                CardButton("Назад", Glyph.Back, ink, { plan.back(::exit) })
-            }
         }
         if (plan.picking != null && !choosing) {
             val center = remember { (map.cameraPosition.target ?: picker.region.bounds.center).coordinates() }
