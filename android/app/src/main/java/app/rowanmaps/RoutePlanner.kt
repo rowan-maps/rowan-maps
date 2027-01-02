@@ -104,7 +104,7 @@ private fun calculations(engine: Routing, stops: List<RouteStop?>, mode: TravelM
 }
 
 @Composable
-internal fun RoutePlanner(picker: MapSelection) {
+internal fun RoutePlanner(picker: MapSelection, location: MapLocation?, requestLocation: () -> Unit) {
     val map = picker.map
     val plan = remember(picker) {
         val start = picker.userPosition?.takeIf { picker.region.bounds.contains(it) }
@@ -130,10 +130,14 @@ internal fun RoutePlanner(picker: MapSelection) {
     val results = calculations(checkNotNull(picker.region.routing), stops, plan.mode)
     val routes = results[plan.mode].orEmpty()
     val selected = if (plan.draft != null) 0 else plan.selected.coerceAtMost(routes.lastIndex.coerceAtLeast(0))
+    val live = if (plan.started && location != null && routes.isNotEmpty()) {
+        LaunchedEffect(Unit) { requestLocation() }
+        liveNavigation(routes[selected], location.fixes)
+    } else null
     var height by remember { mutableIntStateOf(0) }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val choosing = plan.onMap
-        RouteMap(picker, stops, routes, selected, plan, if (choosing) 0 else height, surface, ink)
+        RouteMap(picker, stops, routes, selected, plan, live?.progress, if (choosing) 0 else height, surface, ink)
         if (choosing) {
             Surface(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 12.dp),
                 shape = CircleShape, color = surface, shadowElevation = 4.dp) {
@@ -144,7 +148,7 @@ internal fun RoutePlanner(picker: MapSelection) {
                 CardButton("Назад", Glyph.Back, ink, { plan.back(::exit) })
             }
         } else {
-            RoutePanel(plan, results, selected, surface, ink, accent,
+            RoutePanel(plan, results, selected, live, surface, ink, accent,
                 Modifier.align(Alignment.BottomCenter).widthIn(max = 540.dp).fillMaxWidth()
                     .heightIn(max = maxHeight * 0.72f).onSizeChanged { height = it.height }, ::exit)
         }

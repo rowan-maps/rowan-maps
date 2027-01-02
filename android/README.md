@@ -42,7 +42,9 @@ The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. Fo
 
 ## Map controls
 
-Open the route planner from the bottom bar or a place card. Tap the endpoints to edit them, choose “Добавить точку” to add a stop, drag the handles to reorder stops or remove a stop with ×. Choose a search result or tap a point on the map. The planner supports up to 20 stops. Choose a travel mode, then tap a time, route line or card to select a path. “Начать” keeps the selected route on screen with a compact summary. Times are offline estimates. Live progress, turn instructions and rerouting are not yet available.
+Open the route planner from the bottom bar or a place card. Tap the endpoints to edit them, choose “Добавить точку” to add a stop, drag the handles to reorder stops or remove a stop with ×. Choose a search result or tap a point on the map. The planner supports up to 20 stops. Choose a travel mode, then tap a time, route line or card to select a path.
+
+Tap “Начать” to follow the selected route using foreground location updates. The completed section turns gray and the remaining section stays blue. The panel shows remaining distance, travel time and estimated local arrival time. If the signal is lost, Rowan keeps the last confirmed progress. “Вне маршрута” indicates a sustained deviation; the app does not automatically replace the route. Back returns to the planner. After arrival, “Завершить” closes the planner.
 
 Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. The bookmark list and map layers are previews in this build.
 

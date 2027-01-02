@@ -34,8 +34,10 @@ import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import kotlin.math.roundToInt
 
-internal fun Route.duration(): String {
-    val minutes = (summary.durationS / 60).roundToInt().coerceAtLeast(1)
+internal fun Route.duration() = durationLabel(summary.durationS)
+
+private fun durationLabel(seconds: Double): String {
+    val minutes = (seconds / 60).roundToInt().coerceAtLeast(1)
     return if (minutes < 60) "$minutes мин" else "${minutes / 60} ч ${(minutes % 60).toString().padStart(2, '0')}"
 }
 
@@ -46,7 +48,7 @@ private fun Route.details() = listOfNotNull(
 
 @Composable
 internal fun RoutePanel(
-    plan: Plan, results: Map<TravelMode, List<Route>>, selected: Int,
+    plan: Plan, results: Map<TravelMode, List<Route>>, selected: Int, live: LiveNavigation?,
     surface: Color, ink: Color, accent: Color, modifier: Modifier, exit: () -> Unit,
 ) {
     val routes = results[plan.mode]
@@ -107,10 +109,11 @@ internal fun RoutePanel(
                 }
             }
             if (current != null) {
-                val arrival by produceState("", current) {
+                val seconds = live?.progress?.remainingS ?: current.summary.durationS
+                val arrival by produceState("", seconds) {
                     val format = DateTimeFormatter.ofPattern("HH:mm")
                     while (true) {
-                        value = LocalTime.now().plusSeconds(current.summary.durationS.roundToInt().toLong()).format(format)
+                        value = LocalTime.now().plusSeconds(seconds.roundToInt().toLong()).format(format)
                         delay(30_000)
                     }
                 }
@@ -119,13 +122,27 @@ internal fun RoutePanel(
                         CardButton("Назад", Glyph.Back, ink, back)
                         Spacer(Modifier.width(4.dp))
                     }
-                    if (small) Column(Modifier.weight(1f).clickable { plan.collapsed = false }) {
-                        Text(current.duration(), fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                        Text(current.details(), fontSize = 14.sp)
+                    if (small) Column(Modifier.weight(1f).clickable(enabled = !plan.started) { plan.collapsed = false }) {
+                        if (live == null) {
+                            Text(current.duration(), fontSize = 21.sp, fontWeight = FontWeight.Bold)
+                            Text(current.details(), fontSize = 14.sp)
+                        } else if (live.arrived) {
+                            Text("Вы прибыли", fontSize = 19.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            val distance = live.progress?.remainingM?.roundToInt()?.toLong() ?: current.summary.distanceM.toLong()
+                            Text("${durationLabel(seconds)} · ${formatMeters(distance)}",
+                                fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                            Text(live.notice ?: "Прибытие в $arrival", fontSize = 14.sp,
+                                color = if (live.notice == null) ink.copy(alpha = .7f) else accent)
+                        }
                     }
                     Button(onClick = {
-                        plan.started = !plan.started
-                        plan.collapsed = false
+                        // Replanning from the live fix at the destination would
+                        // immediately produce a zero-length route.
+                        if (live?.arrived == true) exit() else {
+                            plan.started = !plan.started
+                            plan.collapsed = false
+                        }
                     }, modifier = (if (small) Modifier else Modifier.fillMaxWidth()).heightIn(min = 56.dp),
                         shape = RoundedCornerShape(17.dp), colors = ButtonDefaults.buttonColors(
                             containerColor = accent, contentColor = if (accent.luminance() < .3f) Color.White else Color(0xff27140c))) {

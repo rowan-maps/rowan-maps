@@ -17,13 +17,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import app.rowanmaps.core.NavigationProgress
 import app.rowanmaps.core.Route
 import app.rowanmaps.core.TravelMode
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.maplibre.android.camera.CameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
-import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
 import org.maplibre.android.location.LocationComponentConstants
 import org.maplibre.android.maps.MapLibreMap
@@ -41,8 +41,37 @@ import kotlin.math.roundToInt
 private const val ACTIVE = "route-active"
 private const val OTHER = "route-other"
 
+// Keep leg boundaries: the two sides of a stop can snap to different roads.
+internal fun splitRoute(
+    legs: List<List<Point>>, progress: NavigationProgress,
+): Pair<List<List<Point>>, List<List<Point>>> {
+    val leg = progress.legIndex.toInt()
+    val index = progress.segmentIndex.toInt()
+    val points = legs[leg]
+    val fraction = progress.segmentFraction
+    val a = points[index]
+    val b = points[index + 1]
+    val longitude = b.longitude() - a.longitude()
+    val split = Point.fromLngLat(
+        Math.IEEEremainder(a.longitude() + Math.IEEEremainder(longitude, 360.0) * fraction, 360.0),
+        a.latitude() + (b.latitude() - a.latitude()) * fraction,
+    )
+    val past = legs.take(leg).toMutableList()
+    val ahead = mutableListOf<List<Point>>()
+    if (fraction > 0) past.add(points.subList(0, index + 1) + split)
+    else if (index > 0) past.add(points.subList(0, index + 1))
+    if (fraction < 1) ahead.add(listOf(split) + points.subList(index + 1, points.size))
+    else if (index + 2 < points.size) ahead.add(points.subList(index + 1, points.size))
+    ahead.addAll(legs.subList(leg + 1, legs.size))
+    return past to ahead
+}
+
+private fun List<List<Point>>.lines(index: Int) = map { points ->
+    Feature.fromGeometry(LineString.fromLngLats(points)).apply { addNumberProperty("index", index) }
+}
+
 @Composable
-private fun RouteLines(picker: MapSelection, paths: List<List<LatLng>>, active: Int, plan: Plan) {
+private fun RouteLines(picker: MapSelection, routes: List<Route>, active: Int, plan: Plan, progress: NavigationProgress?) {
     val style = picker.style
     val walking = plan.mode == TravelMode.WALKING
     val sources = remember(style, walking) { listOf(OTHER, ACTIVE).map { GeoJsonSource(it) } }
@@ -70,26 +99,43 @@ private fun RouteLines(picker: MapSelection, paths: List<List<LatLng>>, active: 
             }
         }
     }
-    LaunchedEffect(paths, sources, active, plan.started) {
-        val started = plan.started
-        val collections = withContext(Dispatchers.Default) {
-            listOf(OTHER, ACTIVE).map { source ->
-                val lines = paths.mapIndexedNotNull { i, path ->
-                    if ((source == ACTIVE) != (i == active) || (started && i != active)) return@mapIndexedNotNull null
-                    val points = path.map { Point.fromLngLat(it.longitude, it.latitude) }
-                    Feature.fromGeometry(LineString.fromLngLats(points)).apply { addNumberProperty("index", i) }
+    // Drop the previous shape immediately on a mode/stop change. A new
+    // session's segment index is only meaningful for its own geometry.
+    val geometry by key(routes) {
+        produceState<List<List<List<Point>>>>(emptyList()) {
+            value = withContext(Dispatchers.Default) {
+                routes.map { route ->
+                    route.legs.map { leg ->
+                        leg.shape.map { Point.fromLngLat(it.lonE7 / 1e7, it.latE7 / 1e7) }
+                    }
                 }
-                FeatureCollection.fromFeatures(lines)
             }
         }
-        sources.forEachIndexed { i, source -> source.setGeoJson(collections[i]) }
+    }
+    LaunchedEffect(geometry, sources, active, plan.started, progress?.traveledM) {
+        val started = plan.started
+        val paths = geometry
+        val (other, current) = withContext(Dispatchers.Default) {
+            val chosen = paths.getOrNull(active).orEmpty()
+            if (started && progress != null && chosen.isNotEmpty()) {
+                val (past, ahead) = splitRoute(chosen, progress)
+                past.lines(active) to ahead.lines(active)
+            } else {
+                val alternatives = if (started) emptyList() else paths.flatMapIndexed { i, legs ->
+                    if (i == active) emptyList() else legs.lines(i)
+                }
+                alternatives to chosen.lines(active)
+            }
+        }
+        sources[0].setGeoJson(FeatureCollection.fromFeatures(other))
+        sources[1].setGeoJson(FeatureCollection.fromFeatures(current))
     }
 }
 
 @Composable
 internal fun BoxWithConstraintsScope.RouteMap(
     picker: MapSelection, stops: List<RouteStop?>, routes: List<Route>, active: Int,
-    plan: Plan, panel: Int, surface: Color, ink: Color,
+    plan: Plan, progress: NavigationProgress?, panel: Int, surface: Color, ink: Color,
 ) {
     val map = picker.map
     val density = LocalDensity.current
@@ -98,7 +144,7 @@ internal fun BoxWithConstraintsScope.RouteMap(
     val width = constraints.maxWidth
     val height = constraints.maxHeight
     val paths = remember(routes) { routes.map { route -> route.legs.flatMap { leg -> leg.shape.map { it.latLng() } } } }
-    RouteLines(picker, paths, active, plan)
+    RouteLines(picker, routes, active, plan, progress)
     DisposableEffect(map, paths) {
         picker.routeTap = { location ->
             if (plan.onMap) {
@@ -154,7 +200,7 @@ internal fun BoxWithConstraintsScope.RouteMap(
                 drawPath(pin, Color.White, style = Stroke(2.dp.toPx()))
                 drawCircle(Color.White, 6.dp.toPx(), center.copy(y = x))
             }
-        } else if (i != 0 || stops[i]?.current != true || picker.userPosition == null) {
+        } else if (i != 0 || stops[i]?.current != true || (!plan.started && picker.userPosition == null)) {
             Box(Modifier.offset { IntOffset(p.x.roundToInt() - 12.dp.roundToPx(), p.y.roundToInt() - 12.dp.roundToPx()) }) {
                 StopBadge(i, points.size, ink)
             }

@@ -4,6 +4,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import app.rowanmaps.core.Coordinates
 import app.rowanmaps.core.NativeNavigation
 import app.rowanmaps.core.NavigationStatus
+import app.rowanmaps.core.NavigationProgress
 import app.rowanmaps.core.RoutePolicy
 import app.rowanmaps.core.RouteRequest
 import app.rowanmaps.core.TravelMode
@@ -18,6 +19,7 @@ import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
+import org.maplibre.geojson.Point
 
 class RoutingTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -27,6 +29,21 @@ class RoutingTest {
     private val request = RouteRequest(
         listOf(center, station), TravelMode.CAR, RoutePolicy.ALLOW, RoutePolicy.ALLOW,
     )
+
+    @Test
+    fun traveledLineEndsExactlyWhereRemainingLineStarts() {
+        fun point(lon: Double) = Point.fromLngLat(lon, 60.0)
+        val legs = listOf(listOf(point(30.0), point(30.01)), listOf(point(30.02), point(30.04)))
+        val progress = NavigationProgress(NavigationStatus.TRACKING, 1u, 0u, 0.25, 0u, 0.0, 0.0, 0.0)
+        val (past, ahead) = splitRoute(legs, progress)
+        assertEquals(legs.first(), past.first())
+        assertEquals(2, past.size)
+        assertEquals(30.025, past.last().last().longitude(), 1e-8)
+        assertEquals(past.last().last(), ahead.single().first())
+        assertEquals(legs.last().last(), ahead.single().last())
+        assertTrue(splitRoute(legs, progress.copy(segmentFraction = 1.0)).second.isEmpty())
+        assertTrue(splitRoute(legs, progress.copy(legIndex = 0u, segmentFraction = 0.0)).first.isEmpty())
+    }
 
     @Test
     fun cancelRestoresChosenRouteAndUpdatedLocation() {

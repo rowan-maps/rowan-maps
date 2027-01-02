@@ -52,6 +52,7 @@ fn time_is_interpolated_within_each_maneuver() {
     let p = nav.update(fix(5, 50, 0));
     assert_eq!(p.step_index, 0);
     assert_eq!(p.segment_index, 1);
+    assert!((p.segment_fraction - 1. / 6.).abs() < 0.001);
     assert!((p.remaining_s - 40.).abs() < 0.1);
     assert!((p.remaining_m - 150.).abs() < 1.);
     assert_eq!(nav.update(fix(12, 120, 0)).step_index, 1);
@@ -79,6 +80,7 @@ fn jitter_and_stale_points_cannot_advance_or_rewind_the_route() {
     let before = nav.update(fix(5, 50, 0));
     let jump = nav.update(fix(6, 180, 0));
     assert_eq!(jump.traveled_m, before.traveled_m);
+    assert_eq!(jump.segment_fraction, before.segment_fraction);
     assert_eq!(jump.status, Status::Uncertain);
     let bad = nav.update(Fix {
         accuracy_m: 80.,
@@ -128,6 +130,7 @@ fn nearby_future_stop_and_out_and_back_keep_their_order() {
     assert_ne!(nav.update(fix(61, 200, 10)).status, Status::Arrived);
     let end = nav.update(fix(62, 200, 10));
     assert_eq!(end.status, Status::Arrived);
+    assert_eq!(end.segment_fraction, 1.);
     assert_eq!((end.remaining_m, end.remaining_s), (0., 0.));
     assert_eq!(nav.update(fix(63, 0, 0)).status, Status::Arrived);
 }
