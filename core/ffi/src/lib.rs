@@ -4,7 +4,10 @@ mod card;
 mod user;
 pub use card::*;
 use rowan_features::{Category, FeatureId, GeometryType, OsmId, OsmType, Position};
-use rowan_region::{Region, format::category_name};
+use rowan_region::{
+    Region,
+    format::{ROUTING, category_name},
+};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -29,6 +32,7 @@ pub enum RegionError {
 pub struct RegionInfo {
     pub region_id: String,
     pub build_id: String,
+    pub has_routing: bool,
     pub osm_timestamp: Option<i64>,
     pub west: f64,
     pub south: f64,
@@ -183,6 +187,7 @@ impl NativeRegion {
         let info = RegionInfo {
             region_id: manifest.region_id.clone(),
             build_id: manifest.build_id.clone(),
+            has_routing: manifest.files.contains_key(ROUTING),
             osm_timestamp: manifest.osm_timestamp,
             west,
             south,

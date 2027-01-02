@@ -28,7 +28,9 @@ Pass `--serial emulator-5554` or set `ANDROID_SERIAL` to select a device. The sc
 
 To update the map, run the same script with the new directory. New regions include the road graph in the same install as the map and search catalog. The script verifies all transferred files against the manifest before switching the active region and restarting the app. Keep the device connected until the app confirms that MapLibre loaded the map. The previous region is retained until then, so allow space for both copies during an update. The camera is saved by region ID. Clearing app data or uninstalling the app removes the region.
 
-The app opens `rowan-region` on an IO worker and closes its read-only catalog when the activity is destroyed. MapLibre reads the PMTiles files directly. To run the binding tests against the installed region on one device:
+The app opens `rowan-region` on an IO worker and closes its read-only catalog when the activity is destroyed. MapLibre reads the PMTiles files directly. For regions with a routing graph, [Valhalla Mobile](https://github.com/Rallista/valhalla-mobile/tree/0.6.6) opens the local `routing.tar` on the first route request. The region owns the engine and closes it with the catalog. The routing adapter is exercised by instrumentation tests; route controls are not yet exposed in the app.
+
+To run the binding tests against the installed region on one device:
 
 ```sh
 android/gradlew -p android :app:assembleDebugAndroidTest
