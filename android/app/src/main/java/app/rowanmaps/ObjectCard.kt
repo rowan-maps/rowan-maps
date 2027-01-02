@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
@@ -124,7 +125,7 @@ internal fun ObjectCard(
                     if (sticky) CardHeader(picker, item, schedule, accent, backLabel, close)
                     Column(Modifier.verticalScroll(scroll).padding(bottom = 12.dp)) {
                         if (!sticky) CardHeader(picker, item, schedule, accent, backLabel, close)
-                        CardContent(item, schedule, accent, expand)
+                        CardContent(picker, item, schedule, accent, expand)
                     }
                 }
             },
@@ -191,7 +192,7 @@ private fun Context.copy(value: String) {
 }
 
 @Composable
-private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, expand: () -> Unit) {
+private fun CardContent(picker: MapSelection, item: Selection, schedule: Schedule?, accent: Color, expand: () -> Unit) {
     val context = LocalContext.current
     val feature = item.feature
     val card = feature.card
@@ -205,31 +206,20 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
         UserData.record(feature.featureId, UserAction.CONTACT)
     }
     fun dial(number: String) = contact(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
-    FlowRow(
+    Row(
         Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        val phone = card.phones.firstOrNull()
-        if (phone != null) {
-            Action("Позвонить", Glyph.Phone, accent, Modifier.weight(1f)) { dial(phone) }
+        if (picker.region.routing != null) {
+            Action("Маршрут", Glyph.Route, accent) { picker.planning = true }
+        }
+        card.phones.firstOrNull()?.let { number ->
+            Action("Позвонить", Glyph.Phone) { dial(number) }
         }
         if (site != null) {
-            Action("Сайт", Glyph.Web, accent.takeIf { phone == null }, if (phone == null) Modifier.weight(1f) else Modifier) {
-                contact(Intent(Intent.ACTION_VIEW, site))
-            }
+            Action("Сайт", Glyph.Web) { contact(Intent(Intent.ACTION_VIEW, site)) }
         }
-        if (phone == null && site == null) {
-            val label = when {
-                address != null -> "Адрес"
-                coordinates != null -> "Координаты"
-                else -> "Ссылка"
-            }
-            Action(label, Glyph.Copy, accent, Modifier.weight(1f)) {
-                context.copy(address ?: coordinates ?: link)
-            }
-        }
-        Action("Поделиться", Glyph.Share, null, Modifier.weight(1f)) {
+        Action("Поделиться", Glyph.Share) {
             val share = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 val sharedAddress = card.buildingAddress?.let { "Адрес: $it" } ?: card.address
@@ -309,18 +299,17 @@ private fun CardContent(item: Selection, schedule: Schedule?, accent: Color, exp
 private val keyFacts = setOf(FactKind.CUISINE, FactKind.LEVEL, FactKind.FEE, FactKind.STOREYS, FactKind.SPEED)
 
 @Composable
-private fun Action(text: String, icon: Glyph, accent: Color?, modifier: Modifier, click: () -> Unit) {
+private fun RowScope.Action(label: String, icon: Glyph, accent: Color? = null, click: () -> Unit) {
     val ink = LocalContentColor.current
     val color = if (accent == null) ink else if (accent.luminance() < 0.3f) Color.White else Color(0xff27140c)
-    Row(
-        modifier.heightIn(min = 48.dp).clip(RoundedCornerShape(15.dp))
-            .background(accent ?: ink.copy(alpha = 0.065f)).clickable(onClick = click)
-            .padding(horizontal = 12.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center,
+    Box(
+        Modifier.weight(1f).height(48.dp).clip(RoundedCornerShape(15.dp))
+            .background(accent ?: ink.copy(alpha = 0.065f))
+            .clickable(role = Role.Button, onClick = click)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
     ) {
-        CardIcon(icon, color, Modifier.size(18.dp))
-        BasicText(text, Modifier.padding(start = 6.dp), style = TextStyle(color, 14.sp, FontWeight.SemiBold))
+        CardIcon(icon, color, Modifier.size(23.dp))
     }
 }
 

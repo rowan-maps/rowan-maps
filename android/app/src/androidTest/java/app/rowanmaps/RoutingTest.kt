@@ -26,6 +26,25 @@ class RoutingTest {
         listOf(center, station), TravelMode.CAR, RoutePolicy.ALLOW, RoutePolicy.ALLOW,
     )
 
+    @Test
+    fun cancelRestoresChosenRouteAndUpdatedLocation() {
+        val destination = RouteStop("Вокзал", station)
+        val plan = Plan(listOf(currentStop(center), destination))
+        plan.selected = 1
+        plan.draft = plan.stops
+        plan.picking = -1
+        plan.choose(RouteStop("Остановка", island))
+        assertEquals(destination, plan.draft?.last())
+        plan.back { error("Editor should return to preview") }
+        assertEquals(1, plan.selected)
+        assertEquals(2, plan.stops.size)
+        plan.draft = plan.stops.reversed()
+        plan.updateLocation(island)
+        assertEquals(currentStop(island), plan.draft?.last())
+        assertEquals(currentStop(island), plan.stops.first())
+        assertEquals(0, plan.selected)
+    }
+
     private fun withRouting(test: suspend (Routing) -> Unit): Routing {
         val region = context.loadRegion("light")
         assumeTrue("Install a debug region first", region != null)
@@ -66,6 +85,10 @@ class RoutingTest {
                 Coordinates(302413500, 598491200), Coordinates(302058000, 599886700),
             ))
             assertTrue(engine.route(west).summary.hasToll)
+            val options = engine.choices(west)
+            assertTrue(options.any { it.summary.hasToll })
+            assertTrue(options.any { !it.summary.hasToll })
+            assertTrue(options.size <= 3)
             assertFalse(engine.route(west.copy(tolls = RoutePolicy.FORBID)).summary.hasToll)
             val river = request.copy(mode = TravelMode.WALKING, stops = listOf(center, island))
             assertTrue(engine.route(river).summary.hasFerry)

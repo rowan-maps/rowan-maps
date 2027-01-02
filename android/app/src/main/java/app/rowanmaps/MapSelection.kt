@@ -84,7 +84,7 @@ internal class Selection(
 
 internal class MapSelection(
     val map: MapLibreMap,
-    private val style: Style,
+    val style: Style,
     val region: Region,
     private val scope: CoroutineScope,
     val dark: Boolean,
@@ -92,6 +92,8 @@ internal class MapSelection(
 ) {
     // Foreground fix only. Unlike the camera, this is never saved or restored.
     var userPosition by mutableStateOf<LatLng?>(null)
+    var planning by mutableStateOf(false)
+    var routeTap: ((LatLng) -> Unit)? = null
     var selected by mutableStateOf<Selection?>(null)
         private set
     var options by mutableStateOf(emptyList<Selection>())
@@ -130,6 +132,10 @@ internal class MapSelection(
     }
 
     fun tap(location: LatLng): Boolean {
+        if (planning) {
+            routeTap?.invoke(location)
+            return true
+        }
         if (!searchMarkers.active) return pick(location, inspectAll = false)
         request?.cancel()
         val result = searchMarkers.hit(location) ?: return true
@@ -146,7 +152,7 @@ internal class MapSelection(
         return true
     }
 
-    fun longPress(location: LatLng) = pick(location, inspectAll = true)
+    fun longPress(location: LatLng) = if (planning) tap(location) else pick(location, inspectAll = true)
 
     private fun pick(location: LatLng, inspectAll: Boolean): Boolean {
         val center = map.projection.toScreenLocation(location)

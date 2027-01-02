@@ -2,9 +2,14 @@ package app.rowanmaps
 
 import app.rowanmaps.core.Route
 import app.rowanmaps.core.RouteRequest
+import app.rowanmaps.core.RouteException
+import app.rowanmaps.core.RoutePolicy
+import app.rowanmaps.core.routeChoices
+import app.rowanmaps.core.routeChoicesRequest
 import app.rowanmaps.core.routeRequest
 import app.rowanmaps.core.routeResult
 import com.valhalla.valhalla.Valhalla
+import com.valhalla.valhalla.ValhallaException
 import java.io.Closeable
 import java.io.File
 import kotlinx.coroutines.Dispatchers
@@ -20,13 +25,30 @@ internal class Routing(private val graph: File, private val cache: File) : Close
     private var closed = false
 
     suspend fun route(request: RouteRequest): Route = withContext(dispatcher) {
-        val json = routeRequest(request)
-        val actor = synchronized(this@Routing) {
+        routeResult(request, runQuery(routeRequest(request)))
+    }
+
+    suspend fun choices(request: RouteRequest): List<Route> = withContext(dispatcher) {
+        val routes = routeChoices(request, runQuery(routeChoicesRequest(request)))
+        // Native alternatives can all use the same toll road (e.g. WHSD).
+        if (request.tolls == RoutePolicy.FORBID || routes.any { !it.summary.hasToll }) return@withContext routes
+        val free = try {
+            route(request.copy(tolls = RoutePolicy.FORBID))
+        } catch (_: ValhallaException) {
+            null
+        } catch (_: RouteException) {
+            null
+        }
+        if (free == null) routes else routes.take(2) + free
+    }
+
+    private fun runQuery(json: String): String {
+        val actor = synchronized(this) {
             check(!closed) { "Routing region is closed" }
             engine ?: open().also { engine = it }
         }
         // Valhalla Mobile serializes native calls against close().
-        routeResult(request, actor.routeRaw(json))
+        return actor.routeRaw(json)
     }
 
     private fun open(): Valhalla {

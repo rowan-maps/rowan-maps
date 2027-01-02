@@ -52,6 +52,7 @@ internal fun SearchScreen(
     center: Coordinates,
     showOnMap: (String) -> Unit,
     close: () -> Unit,
+    choose: ((RouteStop) -> Unit)? = null,
 ) {
     val region = picker.region
     val ink = if (picker.dark) Color(0xffedf2fa) else Color(0xff202939)
@@ -80,6 +81,11 @@ internal fun SearchScreen(
     }
     fun submit(value: String) {
         if (!searchable(value)) return
+        if (choose != null) {
+            input = TextFieldValue(value, TextRange(value.length))
+            manager.clearFocus()
+            return
+        }
         manager.clearFocus()
         UserData.rememberQuery(region.id, value)
         showOnMap(value)
@@ -151,13 +157,24 @@ internal fun SearchScreen(
             }
             Spacer(Modifier.height(if (compact) 2.dp else 12.dp))
             if (query.isEmpty()) {
+                if (choose != null) {
+                    val fix = picker.userPosition?.takeIf { region.bounds.contains(it) }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                        if (fix != null) TextButton(onClick = { choose(currentStop(fix.coordinates())) }) {
+                            Text("Моё местоположение", color = accent)
+                        }
+                        TextButton(onClick = { manager.clearFocus(); showOnMap("") }) {
+                            Text("Указать на карте", color = accent)
+                        }
+                    }
+                }
                 if (!compact) tabs(Modifier.fillMaxWidth().padding(horizontal = 16.dp))
                 HorizontalPager(pager, Modifier.weight(1f), verticalAlignment = Alignment.Top) { page ->
                     if (page == 0) SearchCategories(picker, compact, ::submit)
-                    else SearchHistory(picker, surface, accent, ::submit)
+                    else SearchHistory(picker, surface, accent, ::submit, choose)
                 }
             } else {
-                SearchResults(picker, center, query, accent, compact, complete = { street ->
+                SearchResults(picker, center, query, accent, compact, choose, complete = { street ->
                     val text = "$street "
                     input = TextFieldValue(text, TextRange(text.length))
                     focus.requestFocus()
@@ -178,6 +195,7 @@ private fun ColumnScope.SearchResults(
     query: String,
     accent: Color,
     compact: Boolean,
+    choose: ((RouteStop) -> Unit)?,
     complete: (String) -> Unit,
     submit: () -> Unit,
 ) {
@@ -210,10 +228,10 @@ private fun ColumnScope.SearchResults(
         else -> {
             key(query) {
                 LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                    resultSections(rows, picker, accent, complete)
+                    resultSections(rows, picker, accent, complete, choose)
                 }
             }
-            if (!compact) {
+            if (!compact && choose == null) {
                 Button(
                     onClick = submit, modifier = Modifier.align(Alignment.CenterHorizontally)
                         .padding(vertical = 10.dp).heightIn(min = 48.dp),
