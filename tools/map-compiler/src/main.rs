@@ -6,6 +6,7 @@ mod jsonl;
 mod ocean;
 mod places;
 mod region;
+mod routing;
 mod sqlite;
 mod validate;
 
@@ -28,6 +29,9 @@ enum Command {
         files: Files,
         #[command(flatten)]
         base: BaseOptions,
+        /// Valhalla 3.9.3 tile builder (defaults to PATH lookup).
+        #[arg(long, default_value = "valhalla_build_tiles")]
+        valhalla: PathBuf,
         #[command(flatten)]
         zoom: Zoom,
         #[command(flatten)]
@@ -176,9 +180,16 @@ fn main() -> Result<()> {
         Command::Build {
             files,
             base,
+            valhalla,
             zoom,
             region,
-        } => region::build(files, base, zoom.max_zoom, region.resolve(&files.input)?),
+        } => region::build(
+            files,
+            base,
+            valhalla,
+            zoom.max_zoom,
+            region.resolve(&files.input)?,
+        ),
         Command::Validate {
             region: Some(path), ..
         } => region::check(path),
@@ -187,7 +198,7 @@ fn main() -> Result<()> {
             places: Some(places),
             features: Some(features),
             ..
-        } => validate::region(basemap, places, features),
+        } => validate::region(basemap, places, features, routing::Ways::new()),
         Command::Validate { .. } => anyhow::bail!("provide --region or all three file paths"),
         Command::Places { files, zoom } => files.write("result.pmtiles", |temp| {
             places::write(&files.input, temp, zoom.max_zoom)

@@ -1,8 +1,10 @@
 # Rowan map compiler
 
-The compiler builds a complete offline region from an OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later and [Tilemaker](#vector-basemap) on `PATH`. The first automatic coastline download needs about 2.1 GiB of working space.
+The compiler builds a complete offline region from an OpenStreetMap PBF snapshot. Run from the repository root with Rust 1.90 or later, [Tilemaker](#vector-basemap) and [Valhalla 3.9.3](#routing-graph). The first automatic coastline download needs about 2.1 GiB of working space.
 
 ## Build a region
+
+Prepare the [routing databases](#routing-graph) in `data/.rowan-cache` first.
 
 ```sh
 mkdir -p data
@@ -13,14 +15,30 @@ cargo run --locked --release -p map-compiler -- validate --region data/ru-saint-
 
 Use an existing parent directory and a new output name. `build` stages the files together, validates them and publishes the directory with a single rename. Existing destinations are refused. Keep the PBF unchanged throughout the build. The command accepts the [basemap options](#vector-basemap) and [places zoom setting](#place-tiles). `--region-id` defaults to the input filename without `.osm.pbf`.
 
-The resulting folder is portable. Keep these four files together:
+The resulting folder is portable. Distribute and install these five files together:
 
 - `basemap.pmtiles` — geometry and labels.
 - `places.pmtiles` — interactive place markers.
 - `features.sqlite` — original tags, searchable place catalog and address index.
-- `manifest.json` — format version 1, `region_id`, `build_id`, `compiler_version`, optional `osm_timestamp` in Unix seconds, `bounds` in WGS84 `[west, south, east, north]` order and a `files` object keyed by the three artifact filenames. Each entry contains `size_bytes` and a lowercase hexadecimal `sha256`.
+- `routing.tar` — indexed Valhalla road graph for driving, cycling and walking.
+- `manifest.json` — format version 2, `region_id`, `build_id`, `compiler_version`, optional `osm_timestamp` in Unix seconds, `bounds` in WGS84 `[west, south, east, north]` order and a `files` object keyed by the four artifact filenames. Each entry contains `size_bytes` and a lowercase hexadecimal `sha256`.
 
 For individual outputs use `basemap`, `places`, `features` or `export`. The subcommand selects the output format regardless of the filename.
+
+## Routing graph
+
+`build` runs [Valhalla 3.9.3](https://github.com/valhalla/valhalla/tree/3.9.3) on the same PBF as the map. Install `valhalla_build_tiles` on `PATH` or pass `--valhalla /path/to/valhalla_build_tiles`. The compiler packs the tiles into an uncompressed USTAR archive with Valhalla's `index.bin` first, for direct access without extracting files on the device.
+
+Two build-time databases are required in `--cache-dir` (default `.rowan-cache` beside the output). Prepare them once using Valhalla's tools. Use a PBF containing complete [administrative boundaries](https://github.com/valhalla/valhalla/blob/3.9.3/docs/docs/contributing/data/admins.md) covering the input; city extracts often omit the enclosing country. `valhalla_build_timezones` downloads the timezone polygons and requires SpatiaLite tools.
+
+```sh
+mkdir -p data/.rowan-cache
+valhalla_build_config --mjolnir-admin "$PWD/data/.rowan-cache/admin.sqlite" > data/admin-config.json
+valhalla_build_admins -c data/admin-config.json /path/to/complete-boundaries.osm.pbf
+valhalla_build_timezones > data/.rowan-cache/tz.sqlite
+```
+
+The databases stay on the build host. `--offline` works with a populated cache. To run the external integration test, set `TILEMAKER`, `VALHALLA_BUILD_TILES` and `VALHALLA_CACHE` to absolute paths and run `cargo test --locked -p map-compiler --test build -- --include-ignored`. The two `.gph` test fixtures were built from `tests/basemap.osm.pbf` using Valhalla 3.9.3.
 
 ## Address index
 
@@ -32,7 +50,9 @@ Catalogs with `place_address_version=1` also have `place_addresses`, keyed by st
 
 ## Region validation
 
-`validate --region <directory>` checks the manifest version, file sizes, SHA-256 digests and metadata before running the same checks as the standalone three-file command:
+`build` and `validate --region` require each source way accessible to cars, bicycles or pedestrians in the graph to appear as a line in `streets` or, for ferries, `ferries` at the highest basemap zoom. Failures list example OSM way IDs. Corridors, elevators, ladders and footways that collapse into a single z14 grid cell are counted separately. This checks way identities, not individual segments or visibility at every scale. The reverse is intentionally not required: the map can show closed roads.
+
+`validate --region <directory>` checks the manifest version, file sizes, SHA-256 digests and metadata. For v2 it also checks the routing index, tile versions and offsets, node references and in-region administrative and timezone coverage. Existing v1 regions remain readable without a graph. Both versions also run the checks of the standalone three-file command:
 
 ```sh
 cargo run --locked --release -p map-compiler -- validate --features data/features.sqlite --basemap data/basemap.pmtiles --places data/places.pmtiles

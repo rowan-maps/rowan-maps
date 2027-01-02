@@ -46,10 +46,8 @@ def install(region):
         raise ValueError("Region changed during validation")
     metadata = json.loads(manifest)
     files = metadata["files"]
-    expected = {
-        name: files[name]["sha256"]
-        for name in ("basemap.pmtiles", "places.pmtiles", "features.sqlite")
-    }
+    # The validator checks the exact file set for each manifest version.
+    expected = {name: entry["sha256"] for name, entry in files.items()}
     expected["manifest.json"] = hashlib.sha256(manifest).hexdigest()
 
     slot = uuid.uuid4().hex

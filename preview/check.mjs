@@ -14,6 +14,8 @@ for (const theme of ["light", "dark"]) {
   assert.deepEqual(installed, style, "Regenerate POI layers with node preview/generate.mjs");
   assert.deepEqual(validateStyleMin(style).map(error => error.message), []);
   assert.ok(style.layers.some(layer => layer["source-layer"] === "infrastructure"));
+  assert.ok(style.layers.some(layer => layer["source-layer"] === "ferries" &&
+    layer.type === "line" && layer.layout?.visibility !== "none" && (layer.minzoom ?? 0) <= 14));
   const places = style.layers.filter(layer => layer.id.startsWith("poi-"));
   assert.ok(places.length > 0);
   assert.deepEqual(new Set(places.map(layer => layer["source-layer"])), new Set(["places"]));
