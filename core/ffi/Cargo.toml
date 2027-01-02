@@ -21,6 +21,7 @@ bindgen = ["uniffi/cli"]
 chrono = { version = "0.4", default-features = false }
 opening-hours = { version = "1.4", default-features = false }
 rowan-features.workspace = true
+rowan-navigation = { path = "../navigation" }
 rowan-region = { path = "../region" }
 rowan-user = { path = "../user" }
 anyhow.workspace = true

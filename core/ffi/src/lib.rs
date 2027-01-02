@@ -1,10 +1,12 @@
 //! Mobile bindings for the offline region reader.
 
 mod card;
+mod navigation;
 mod routing;
-pub use routing::*;
 mod user;
 pub use card::*;
+pub use navigation::*;
+pub use routing::*;
 use rowan_features::{Category, FeatureId, GeometryType, OsmId, OsmType, Position};
 use rowan_region::{
     Region,

@@ -1491,6 +1491,7 @@ dependencies = [
  "chrono",
  "opening-hours",
  "rowan-features",
+ "rowan-navigation",
  "rowan-region",
  "rowan-user",
  "serde",
@@ -1498,6 +1499,13 @@ dependencies = [
  "thiserror 2.0.27",
  "uniffi",
  "utz",
+]
+
+[[package]]
+name = "rowan-navigation"
+version = "0.1.0"
+dependencies = [
+ "rowan-features",
 ]
 
 [[package]]

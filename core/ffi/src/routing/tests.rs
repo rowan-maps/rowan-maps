@@ -21,7 +21,29 @@ fn request() -> RouteRequest {
 fn response() -> serde_json::Value {
     let summary = json!({"length":0.111,"time":15.5,"has_toll":true,"has_ferry":false});
     json!({"trip":{"status":0,"units":"kilometers","summary":summary,
-        "legs":[{"shape":"???o}@","summary":summary}]}})
+    "legs":[{"shape":"???o}@","summary":summary,"maneuvers":[
+        {"begin_shape_index":0,"end_shape_index":1,"time":15.5},
+        {"begin_shape_index":1,"end_shape_index":1,"time":0}
+    ]}]}})
+}
+
+#[test]
+fn requires_maneuvers_covering_the_shape() {
+    let query: serde_json::Value =
+        serde_json::from_str(&route_choices_request(&request()).unwrap()).unwrap();
+    assert_eq!(query["directions_type"], "maneuvers");
+    for (begin, end, time) in [
+        (1, 1, 15.5),
+        (0, 3, 15.5),
+        (0, 0, 15.5),
+        (0, 1, -1.),
+        (0, 1, 99.),
+    ] {
+        let mut data = response();
+        data["trip"]["legs"][0]["maneuvers"][0] =
+            json!({"begin_shape_index":begin,"end_shape_index":end,"time":time});
+        assert!(route_result(&request(), data.to_string()).is_err());
+    }
 }
 
 #[test]
@@ -31,6 +53,10 @@ fn choices_skip_duplicates_and_forbidden_alternatives() {
     forbidden["trip"]["summary"]["has_ferry"] = json!(true);
     let mut other = response();
     other["trip"]["legs"][0]["shape"] = json!("??o}@o}@n}@?");
+    other["trip"]["legs"][0]["maneuvers"] = json!([
+        {"begin_shape_index":0,"end_shape_index":2,"time":15.5},
+        {"begin_shape_index":2,"end_shape_index":2,"time":0}
+    ]);
     data["alternates"] = json!([response(), forbidden, other]);
     let choices = route_choices(&request(), data.to_string()).unwrap();
     assert_eq!(choices.len(), 2);
