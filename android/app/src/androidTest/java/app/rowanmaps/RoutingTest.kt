@@ -2,6 +2,8 @@ package app.rowanmaps
 
 import androidx.test.platform.app.InstrumentationRegistry
 import app.rowanmaps.core.Coordinates
+import app.rowanmaps.core.NativeNavigation
+import app.rowanmaps.core.NavigationStatus
 import app.rowanmaps.core.RoutePolicy
 import app.rowanmaps.core.RouteRequest
 import app.rowanmaps.core.TravelMode
@@ -73,6 +75,39 @@ class RoutingTest {
             assertTrue(routes.map { it.legs.single().shape }.distinct().size > 1)
         }
         assertThrows(IllegalStateException::class.java) { runBlocking { routing.route(request) } }
+    }
+
+    @Test
+    fun navigationFollowsTheSelectedAlternativeWithoutRecalculating() {
+        withRouting { engine ->
+            val west = request.copy(stops = listOf(
+                Coordinates(302413500, 598491200), Coordinates(302058000, 599886700),
+            ))
+            val free = engine.choices(west).first { !it.summary.hasToll }
+            val leg = free.legs.single()
+            assertEquals(leg.shape.lastIndex, leg.steps.last().endIndex.toInt())
+            NativeNavigation(free).use { navigation ->
+                var elapsed = 0uL
+                var previous = leg.shape.first()
+                var progress = navigation.update(previous, elapsed, 5.0, 10.0)
+                assertEquals(NavigationStatus.TRACKING, progress.status)
+                assertEquals(free.summary.durationS, progress.remainingS, 1.0)
+                for (point in leg.shape.drop(1)) {
+                    val meters = previous.latLng().distanceTo(point.latLng())
+                    elapsed += (meters * 100).toULong().coerceAtLeast(1uL)
+                    val next = navigation.update(point, elapsed, 5.0, 10.0)
+                    assertTrue(next.remainingM <= progress.remainingM)
+                    assertTrue(next.remainingS <= progress.remainingS)
+                    assertTrue(next.status != NavigationStatus.OFF_ROUTE)
+                    previous = point
+                    progress = next
+                }
+                val finish = navigation.update(previous, elapsed + 1000uL, 5.0, 0.0)
+                assertEquals(NavigationStatus.ARRIVED, finish.status)
+                assertEquals(0.0, finish.remainingM, 0.0)
+                assertEquals(0.0, finish.remainingS, 0.0)
+            }
+        }
     }
 
     @Test

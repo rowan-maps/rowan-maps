@@ -41,8 +41,16 @@ pub struct RouteSummary {
 }
 
 #[derive(uniffi::Record)]
+pub struct RouteStep {
+    /// Inclusive index in the leg's shape. The next step starts here.
+    pub end_index: u32,
+    pub duration_s: f64,
+}
+
+#[derive(uniffi::Record)]
 pub struct RouteLeg {
     pub shape: Vec<Coordinates>,
+    pub steps: Vec<RouteStep>,
     pub summary: RouteSummary,
 }
 
@@ -120,7 +128,7 @@ fn build_request(request: &RouteRequest, alternatives: bool) -> Result<String, R
     }
     let mut query = json!({
         "locations":locations, "costing":mode, "costing_options":{(mode):options},
-        "units":"kilometers","shape_format":"polyline6","directions_type":"none"
+        "units":"kilometers","shape_format":"polyline6","directions_type":"maneuvers"
     });
     // Valhalla only supports alternatives between two locations.
     if alternatives && request.stops.len() == 2 {
@@ -152,6 +160,49 @@ struct Trip {
 struct Leg {
     shape: String,
     summary: Summary,
+    maneuvers: Vec<Maneuver>,
+}
+
+#[derive(Deserialize)]
+struct Maneuver {
+    begin_shape_index: u32,
+    end_shape_index: u32,
+    time: f64,
+}
+
+fn checked_steps(
+    mut maneuvers: Vec<Maneuver>,
+    shape_len: usize,
+    duration: f64,
+) -> Result<Vec<RouteStep>, RouteError> {
+    // Valhalla appends a zero-length arrival at the final shape vertex.
+    let arrival = maneuvers.pop().ok_or(RouteError::InvalidResponse)?;
+    if arrival.end_shape_index as usize != shape_len - 1
+        || arrival.begin_shape_index != arrival.end_shape_index
+        || arrival.time != 0.
+    {
+        return Err(RouteError::InvalidResponse);
+    }
+    let mut steps = Vec::with_capacity(maneuvers.len());
+    let mut begin = 0;
+    let mut seconds = 0.;
+    for m in maneuvers {
+        if m.begin_shape_index != begin || m.end_shape_index <= begin || m.time < 0. {
+            return Err(RouteError::InvalidResponse);
+        }
+        begin = m.end_shape_index;
+        seconds += m.time;
+        steps.push(RouteStep {
+            end_index: begin,
+            duration_s: m.time,
+        });
+    }
+    if begin != arrival.end_shape_index
+        || (seconds - duration).abs() > 0.001 * (steps.len() + 1) as f64
+    {
+        return Err(RouteError::InvalidResponse);
+    }
+    Ok(steps)
 }
 
 #[derive(Deserialize)]
@@ -309,7 +360,12 @@ fn checked_route(request: &RouteRequest, trip: Trip) -> Result<Route, RouteError
                 return Err(RouteError::TooFar { stop: index as u32 });
             }
         }
-        legs.push(RouteLeg { shape, summary });
+        let steps = checked_steps(leg.maneuvers, shape.len(), summary.duration_s)?;
+        legs.push(RouteLeg {
+            shape,
+            summary,
+            steps,
+        });
     }
     // Trip and leg summaries are independently rounded to metres and
     // milliseconds. Allow one rounding unit per leg.
