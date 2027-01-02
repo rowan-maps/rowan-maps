@@ -40,11 +40,87 @@ pub struct RouteSummary {
     pub has_ferry: bool,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum ManeuverKind {
+    Continue,
+    Straight,
+    SlightRight,
+    Right,
+    SharpRight,
+    UTurnRight,
+    UTurnLeft,
+    SharpLeft,
+    Left,
+    SlightLeft,
+    RampRight,
+    RampLeft,
+    ExitRight,
+    ExitLeft,
+    KeepRight,
+    KeepLeft,
+    Merge,
+    Roundabout,
+    LeaveRoundabout,
+    Ferry,
+    LeaveFerry,
+    Elevator,
+    Stairs,
+    Escalator,
+    EnterBuilding,
+    LeaveBuilding,
+    ChangeLevel,
+    Park,
+}
+
+// Valhalla 3.9.3 directions.proto, DirectionsLeg.Maneuver.Type.
+// Never infer a turn direction from an unknown code.
+impl From<u32> for ManeuverKind {
+    fn from(code: u32) -> Self {
+        use ManeuverKind::*;
+        match code {
+            9 => SlightRight,
+            10 => Right,
+            11 => SharpRight,
+            12 => UTurnRight,
+            13 => UTurnLeft,
+            14 => SharpLeft,
+            15 => Left,
+            16 => SlightLeft,
+            17 | 22 => Straight,
+            18 => RampRight,
+            19 => RampLeft,
+            20 => ExitRight,
+            21 => ExitLeft,
+            23 | 37 => KeepRight,
+            24 | 38 => KeepLeft,
+            25 => Merge,
+            26 => Roundabout,
+            27 => LeaveRoundabout,
+            28 => Ferry,
+            29 => LeaveFerry,
+            39 => Elevator,
+            40 => Stairs,
+            41 => Escalator,
+            42 => EnterBuilding,
+            43 => LeaveBuilding,
+            44 => ChangeLevel,
+            45 => Park,
+            _ => Continue,
+        }
+    }
+}
+
 #[derive(uniffi::Record)]
 pub struct RouteStep {
     /// Inclusive index in the leg's shape. The next step starts here.
     pub end_index: u32,
     pub duration_s: f64,
+    /// Distance from the route origin to the end of this step, across legs.
+    pub end_distance_m: f64,
+    /// Action at the beginning of this step and the road entered.
+    pub maneuver: ManeuverKind,
+    pub street: Option<String>,
+    pub exit_number: Option<u32>,
 }
 
 #[derive(uniffi::Record)]
@@ -165,6 +241,11 @@ struct Leg {
 
 #[derive(Deserialize)]
 struct Maneuver {
+    #[serde(rename = "type", default)]
+    kind: u32,
+    #[serde(default)]
+    street_names: Vec<String>,
+    roundabout_exit_count: Option<u32>,
     begin_shape_index: u32,
     end_shape_index: u32,
     time: f64,
@@ -172,12 +253,13 @@ struct Maneuver {
 
 fn checked_steps(
     mut maneuvers: Vec<Maneuver>,
-    shape_len: usize,
+    shape: &[Coordinates],
     duration: f64,
+    distance: &mut f64,
 ) -> Result<Vec<RouteStep>, RouteError> {
     // Valhalla appends a zero-length arrival at the final shape vertex.
     let arrival = maneuvers.pop().ok_or(RouteError::InvalidResponse)?;
-    if arrival.end_shape_index as usize != shape_len - 1
+    if arrival.end_shape_index as usize != shape.len() - 1
         || arrival.begin_shape_index != arrival.end_shape_index
         || arrival.time != 0.
     {
@@ -190,11 +272,24 @@ fn checked_steps(
         if m.begin_shape_index != begin || m.end_shape_index <= begin || m.time < 0. {
             return Err(RouteError::InvalidResponse);
         }
+        let points = shape
+            .get(begin as usize..=m.end_shape_index as usize)
+            .ok_or(RouteError::InvalidResponse)?;
+        for pair in points.windows(2) {
+            *distance += rowan_navigation::segment_length_m(pair[0].into(), pair[1].into());
+        }
         begin = m.end_shape_index;
         seconds += m.time;
         steps.push(RouteStep {
             end_index: begin,
             duration_s: m.time,
+            end_distance_m: *distance,
+            maneuver: m.kind.into(),
+            street: m
+                .street_names
+                .into_iter()
+                .find(|name| !name.trim().is_empty()),
+            exit_number: m.roundabout_exit_count.filter(|n| *n > 0),
         });
     }
     if begin != arrival.end_shape_index
@@ -348,6 +443,7 @@ fn checked_route(request: &RouteRequest, trip: Trip) -> Result<Route, RouteError
     }
     let summary = trip.summary.checked(request)?;
     let mut legs = Vec::with_capacity(trip.legs.len());
+    let mut offset = 0.;
     for (i, leg) in trip.legs.into_iter().enumerate() {
         let summary = leg.summary.checked(request)?;
         let shape = decode_shape(&leg.shape).ok_or(RouteError::InvalidResponse)?;
@@ -360,7 +456,7 @@ fn checked_route(request: &RouteRequest, trip: Trip) -> Result<Route, RouteError
                 return Err(RouteError::TooFar { stop: index as u32 });
             }
         }
-        let steps = checked_steps(leg.maneuvers, shape.len(), summary.duration_s)?;
+        let steps = checked_steps(leg.maneuvers, &shape, summary.duration_s, &mut offset)?;
         legs.push(RouteLeg {
             shape,
             summary,

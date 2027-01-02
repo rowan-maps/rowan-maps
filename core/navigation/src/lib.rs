@@ -2,6 +2,7 @@
 
 mod track;
 use rowan_features::Position;
+pub use track::segment_length_m;
 use track::{Candidate, START_WINDOW_M, Track};
 
 #[cfg(test)]

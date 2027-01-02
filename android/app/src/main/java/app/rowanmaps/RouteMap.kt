@@ -42,9 +42,9 @@ private const val ACTIVE = "route-active"
 private const val OTHER = "route-other"
 
 // Keep leg boundaries: the two sides of a stop can snap to different roads.
-internal fun splitRoute(
+internal fun remainingRoute(
     legs: List<List<Point>>, progress: NavigationProgress,
-): Pair<List<List<Point>>, List<List<Point>>> {
+): List<List<Point>> {
     val leg = progress.legIndex.toInt()
     val index = progress.segmentIndex.toInt()
     val points = legs[leg]
@@ -56,14 +56,11 @@ internal fun splitRoute(
         Math.IEEEremainder(a.longitude() + Math.IEEEremainder(longitude, 360.0) * fraction, 360.0),
         a.latitude() + (b.latitude() - a.latitude()) * fraction,
     )
-    val past = legs.take(leg).toMutableList()
     val ahead = mutableListOf<List<Point>>()
-    if (fraction > 0) past.add(points.subList(0, index + 1) + split)
-    else if (index > 0) past.add(points.subList(0, index + 1))
     if (fraction < 1) ahead.add(listOf(split) + points.subList(index + 1, points.size))
     else if (index + 2 < points.size) ahead.add(points.subList(index + 1, points.size))
     ahead.addAll(legs.subList(leg + 1, legs.size))
-    return past to ahead
+    return ahead
 }
 
 private fun List<List<Point>>.lines(index: Int) = map { points ->
@@ -112,22 +109,22 @@ private fun RouteLines(picker: MapSelection, routes: List<Route>, active: Int, p
             }
         }
     }
-    LaunchedEffect(geometry, sources, active, plan.started, progress?.traveledM) {
+    LaunchedEffect(geometry, sources, active, plan.started) {
         val started = plan.started
         val paths = geometry
-        val (other, current) = withContext(Dispatchers.Default) {
-            val chosen = paths.getOrNull(active).orEmpty()
-            if (started && progress != null && chosen.isNotEmpty()) {
-                val (past, ahead) = splitRoute(chosen, progress)
-                past.lines(active) to ahead.lines(active)
-            } else {
-                val alternatives = if (started) emptyList() else paths.flatMapIndexed { i, legs ->
-                    if (i == active) emptyList() else legs.lines(i)
-                }
-                alternatives to chosen.lines(active)
+        val other = if (started) emptyList() else withContext(Dispatchers.Default) {
+            paths.flatMapIndexed { i, legs ->
+                if (i == active) emptyList() else legs.lines(i)
             }
         }
         sources[0].setGeoJson(FeatureCollection.fromFeatures(other))
+    }
+    LaunchedEffect(geometry, sources, active, progress?.traveledM) {
+        val chosen = geometry.getOrNull(active).orEmpty()
+        val current = withContext(Dispatchers.Default) {
+            val visible = if (progress != null && chosen.isNotEmpty()) remainingRoute(chosen, progress) else chosen
+            visible.lines(active)
+        }
         sources[1].setGeoJson(FeatureCollection.fromFeatures(current))
     }
 }
@@ -169,7 +166,9 @@ internal fun BoxWithConstraintsScope.RouteMap(
         if (panel == 0 || paths.isEmpty() || height - top - panel <= margin * 2) return@LaunchedEffect
         val points = if (plan.started) paths[active] else paths.flatten()
         val bounds = LatLngBounds.Builder().includes(points).build()
-        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, margin, top + margin, margin, panel + margin))
+        val guideSpace = if (plan.started) with(density) { 118.dp.roundToPx() }
+            .coerceAtMost((height - top - panel) / 4) else 0
+        map.moveCamera(CameraUpdateFactory.newLatLngBounds(bounds, margin, top + margin + guideSpace, margin, panel + margin))
         val center = map.projection.fromScreenLocation(PointF(width / 2f, height / 2f))
         map.cameraPosition = CameraPosition.Builder(map.cameraPosition).target(center)
             .padding(0.0, 0.0, 0.0, 0.0).build()
@@ -184,7 +183,7 @@ internal fun BoxWithConstraintsScope.RouteMap(
         }
     }
     points.forEachIndexed { i, p ->
-        if (p == null) return@forEachIndexed
+        if (p == null || (plan.started && i <= (progress?.legIndex?.toInt() ?: 0))) return@forEachIndexed
         if (i == points.lastIndex) {
             Canvas(Modifier.offset { IntOffset(p.x.roundToInt() - 17.dp.roundToPx(), p.y.roundToInt() - 42.dp.roundToPx()) }
                 .size(34.dp, 42.dp)) {
@@ -200,7 +199,7 @@ internal fun BoxWithConstraintsScope.RouteMap(
                 drawPath(pin, Color.White, style = Stroke(2.dp.toPx()))
                 drawCircle(Color.White, 6.dp.toPx(), center.copy(y = x))
             }
-        } else if (i != 0 || stops[i]?.current != true || (!plan.started && picker.userPosition == null)) {
+        } else if (i != 0 || stops[i]?.current != true || picker.userPosition == null) {
             Box(Modifier.offset { IntOffset(p.x.roundToInt() - 12.dp.roundToPx(), p.y.roundToInt() - 12.dp.roundToPx()) }) {
                 StopBadge(i, points.size, ink)
             }
