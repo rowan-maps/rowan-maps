@@ -1,12 +1,17 @@
 package app.rowanmaps
 
 import androidx.test.platform.app.InstrumentationRegistry
+import app.rowanmaps.core.Coordinates
+import app.rowanmaps.core.RoutePolicy
+import app.rowanmaps.core.RouteRequest
+import app.rowanmaps.core.TravelMode
 import com.valhalla.valhalla.ValhallaException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.runBlocking
-import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
@@ -14,34 +19,57 @@ import org.junit.Test
 
 class RoutingTest {
     private val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private val center = Coordinates(303258900, 599358600)
+    private val station = Coordinates(303608300, 599312000)
+    private val island = Coordinates(303079200, 599532700)
+    private val request = RouteRequest(
+        listOf(center, station), TravelMode.CAR, RoutePolicy.ALLOW, RoutePolicy.ALLOW,
+    )
+
+    private fun withRouting(test: suspend (Routing) -> Unit): Routing {
+        val region = context.loadRegion("light")
+        assumeTrue("Install a debug region first", region != null)
+        return checkNotNull(region).use {
+            assumeTrue(it.id == "ru-saint-petersburg" && it.info.hasRouting)
+            val engine = checkNotNull(it.routing)
+            runBlocking { test(engine) }
+            engine
+        }
+    }
 
     @Test
     fun routesOfflineAndClosesWithRegion() {
-        val region = context.loadRegion("light")
-        assumeTrue("Install a debug region first", region != null)
-        val routing = checkNotNull(region).use {
-            assumeTrue(it.id == "ru-saint-petersburg" && it.info.hasRouting)
-            val engine = checkNotNull(it.routing)
-            // A rejected request must not poison the actor for subsequent calls.
-            assertThrows(ValhallaException::class.java) { runBlocking { engine.route("{}") } }
-            val routes = runBlocking {
-                listOf("auto", "bicycle", "pedestrian").map { mode ->
-                    async {
-                        val request = """{"locations":[{"lat":59.93586,"lon":30.32589},
-                            {"lat":59.93120,"lon":30.36083}],"costing":"$mode","language":"ru-RU"}"""
-                        val trip = JSONObject(engine.route(request)).getJSONObject("trip")
-                        assertEquals(0, trip.getInt("status"))
-                        val summary = trip.getJSONObject("summary")
-                        assertTrue(summary.getDouble("length") in 1.8..6.0)
-                        assertTrue(summary.getDouble("time") > 0)
-                        trip.getJSONArray("legs").getJSONObject(0).getString("shape")
-                    }
-                }.awaitAll()
+        val routing = withRouting { engine ->
+            // A stop outside this graph must not be silently moved into town.
+            val outside = request.copy(stops = listOf(center, Coordinates(310000000, 600000000)))
+            assertThrows(ValhallaException::class.java) { runBlocking { engine.route(outside) } }
+            val routes = coroutineScope {
+                TravelMode.entries.map { mode -> async { engine.route(request.copy(mode = mode)) } }.awaitAll()
             }
-            assertTrue(routes.all { shape -> shape.isNotEmpty() })
-            assertTrue(routes.distinct().size > 1)
-            engine
+            for (route in routes) {
+                assertTrue(route.summary.distanceM in 1800u..6000u)
+                assertTrue(route.summary.durationS > 0)
+                assertTrue(route.legs.single().shape.size > 1)
+            }
+            assertTrue(routes.map { it.legs.single().shape }.distinct().size > 1)
         }
-        assertThrows(IllegalStateException::class.java) { runBlocking { routing.route("{}") } }
+        assertThrows(IllegalStateException::class.java) { runBlocking { routing.route(request) } }
+    }
+
+    @Test
+    fun keepsIntermediateStopsAndHonorsHardExclusions() {
+        withRouting { engine ->
+            val via = engine.route(request.copy(stops = listOf(center, station, island)))
+            assertEquals(2, via.legs.size)
+            assertTrue(via.legs.all { it.shape.size > 1 })
+            val west = request.copy(stops = listOf(
+                Coordinates(302413500, 598491200), Coordinates(302058000, 599886700),
+            ))
+            assertTrue(engine.route(west).summary.hasToll)
+            assertFalse(engine.route(west.copy(tolls = RoutePolicy.FORBID)).summary.hasToll)
+            val river = request.copy(mode = TravelMode.WALKING, stops = listOf(center, island))
+            assertTrue(engine.route(river).summary.hasFerry)
+            assertFalse(engine.route(river.copy(ferries = RoutePolicy.FORBID)).summary.hasFerry)
+        }
     }
 }
