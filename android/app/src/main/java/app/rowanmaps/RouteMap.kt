@@ -38,8 +38,7 @@ import org.maplibre.geojson.Point
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-private const val ACTIVE = "route-active"
-private const val OTHER = "route-other"
+private val TravelMode.otherLayer get() = "route-other-$name"
 
 // Keep leg boundaries: the two sides of a stop can snap to different roads.
 internal fun remainingRoute(
@@ -70,8 +69,12 @@ private fun List<List<Point>>.lines(index: Int) = map { points ->
 @Composable
 private fun RouteLines(picker: MapSelection, routes: List<Route>, active: Int, plan: Plan, progress: NavigationProgress?) {
     val style = picker.style
-    val walking = plan.mode == TravelMode.WALKING
-    val sources = remember(style, walking) { listOf(OTHER, ACTIVE).map { GeoJsonSource(it) } }
+    // MapLibre transitions paint values when a layer ID is reused in the
+    // same frame. Give each mode its own layers so dashes never carry over.
+    val mode = plan.mode
+    val sources = remember(style, mode) {
+        listOf(GeoJsonSource(mode.otherLayer), GeoJsonSource("route-active-${mode.name}"))
+    }
     DisposableEffect(sources) {
         val location = LocationComponentConstants.BACKGROUND_LAYER
         fun add(layer: LineLayer) {
@@ -80,12 +83,12 @@ private fun RouteLines(picker: MapSelection, routes: List<Route>, active: Int, p
         sources.forEach { source ->
             style.addSource(source)
             val id = source.id
-            val color = if (id == OTHER) "#8595ac" else if (picker.dark) "#72afff" else "#215ef5"
+            val color = if (id == mode.otherLayer) "#8595ac" else if (picker.dark) "#72afff" else "#215ef5"
             add(LineLayer("$id-outline", id).withProperties(lineWidth(9f),
                 lineColor(if (picker.dark) "#142339" else "#ffffff"), lineJoin(Property.LINE_JOIN_ROUND)))
             val line = LineLayer(id, id).withProperties(lineWidth(6f), lineColor(color),
                 lineCap(Property.LINE_CAP_ROUND), lineJoin(Property.LINE_JOIN_ROUND))
-            if (walking) line.setProperties(lineDasharray(arrayOf(0.05f, 1.5f)))
+            if (mode == TravelMode.WALKING) line.setProperties(lineDasharray(arrayOf(0.05f, 1.5f)))
             add(line)
         }
         onDispose {
@@ -150,7 +153,7 @@ internal fun BoxWithConstraintsScope.RouteMap(
                 val p = map.projection.toScreenLocation(location)
                 val radius = 10f * density.density
                 val box = RectF(p.x - radius, p.y - radius, p.x + radius, p.y + radius)
-                map.queryRenderedFeatures(box, OTHER).firstOrNull()?.getNumberProperty("index")?.toInt()
+                map.queryRenderedFeatures(box, plan.mode.otherLayer).firstOrNull()?.getNumberProperty("index")?.toInt()
                     ?.takeIf { it in paths.indices }?.let { plan.selected = it }
             }
         }
