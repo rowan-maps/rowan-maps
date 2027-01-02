@@ -82,6 +82,15 @@ impl RouteRequest {
 
 #[uniffi::export]
 pub fn route_request(request: &RouteRequest) -> Result<String, RouteError> {
+    build_request(request, false)
+}
+
+#[uniffi::export]
+pub fn route_choices_request(request: &RouteRequest) -> Result<String, RouteError> {
+    build_request(request, true)
+}
+
+fn build_request(request: &RouteRequest, alternatives: bool) -> Result<String, RouteError> {
     request.validate()?;
     let mode = match request.mode {
         TravelMode::Car => "auto",
@@ -109,18 +118,28 @@ pub fn route_request(request: &RouteRequest) -> Result<String, RouteError> {
             RoutePolicy::Forbid => options[exclude] = json!(true),
         }
     }
-    Ok(json!({
+    let mut query = json!({
         "locations":locations, "costing":mode, "costing_options":{(mode):options},
         "units":"kilometers","shape_format":"polyline6","directions_type":"none"
-    })
-    .to_string())
+    });
+    // Valhalla only supports alternatives between two locations.
+    if alternatives && request.stops.len() == 2 {
+        query["alternates"] = json!(2);
+    }
+    Ok(query.to_string())
 }
 
 #[derive(Deserialize)]
 struct Response {
     trip: Trip,
+    #[serde(default)]
+    alternates: Vec<Alternative>,
 }
 
+#[derive(Deserialize)]
+struct Alternative {
+    trip: Trip,
+}
 #[derive(Deserialize)]
 struct Trip {
     status: u32,
@@ -202,8 +221,76 @@ fn decode_shape(encoded: &str) -> Option<Vec<Coordinates>> {
 #[uniffi::export]
 pub fn route_result(request: &RouteRequest, response: String) -> Result<Route, RouteError> {
     request.validate()?;
-    let Response { trip } =
+    let Response { trip, .. } =
         serde_json::from_str(&response).map_err(|_| RouteError::InvalidResponse)?;
+    checked_route(request, trip)
+}
+
+#[uniffi::export]
+pub fn route_choices(request: &RouteRequest, response: String) -> Result<Vec<Route>, RouteError> {
+    request.validate()?;
+    let Response { trip, alternates } =
+        serde_json::from_str(&response).map_err(|_| RouteError::InvalidResponse)?;
+    let mut routes = vec![checked_route(request, trip)?];
+    for candidate in alternates {
+        if let Ok(route) = checked_route(request, candidate.trip)
+            && !routes.iter().any(|other| similar(other, &route))
+        {
+            routes.push(route);
+            if routes.len() == 3 {
+                break;
+            }
+        }
+    }
+    Ok(routes)
+}
+
+// Compare paths at equal fractions of travelled distance so extra shape
+// vertices on the same road don't turn into a separate choice.
+fn samples(leg: &RouteLeg) -> Vec<Position> {
+    let lengths: Vec<_> = leg
+        .shape
+        .windows(2)
+        .map(|p| Position::from(p[0]).distance_m(p[1].into()))
+        .collect();
+    let total: f64 = lengths.iter().sum();
+    let mut points = Vec::new();
+    let mut start = 0.;
+    for (segment, length) in leg.shape.windows(2).zip(lengths) {
+        let end = start + length;
+        while points.len() < 32 && length > 0. {
+            let target = total * (points.len() as f64 + 0.5) / 32.;
+            if target > end {
+                break;
+            }
+            let fraction = (target - start) / length;
+            let interpolate = |a: i32, b: i32| {
+                (f64::from(a) + (f64::from(b) - f64::from(a)) * fraction).round() as i32
+            };
+            points.push(Position {
+                lon_e7: interpolate(segment[0].lon_e7, segment[1].lon_e7),
+                lat_e7: interpolate(segment[0].lat_e7, segment[1].lat_e7),
+            });
+        }
+        start = end;
+    }
+    points
+}
+
+fn similar(a: &Route, b: &Route) -> bool {
+    a.summary.has_toll == b.summary.has_toll
+        && a.summary.has_ferry == b.summary.has_ferry
+        && a.legs.iter().zip(&b.legs).all(|(a, b)| {
+            samples(a)
+                .into_iter()
+                .zip(samples(b))
+                .filter(|(p, q)| p.distance_m(*q) > 35.)
+                .count()
+                < 4
+        })
+}
+
+fn checked_route(request: &RouteRequest, trip: Trip) -> Result<Route, RouteError> {
     if trip.status != 0 || trip.units != "kilometers" || trip.legs.len() + 1 != request.stops.len()
     {
         return Err(RouteError::InvalidResponse);

@@ -44,9 +44,11 @@ import kotlin.math.roundToLong
 // another area, the user still needs the distance from their own position.
 internal fun displayDistance(user: LatLng?, target: LatLng, fallback: Long? = null): String? {
     val meters = user?.distanceTo(target)?.roundToLong() ?: fallback ?: return null
-    return if (meters < 1000) "$meters м"
-        else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000.0)
+    return formatMeters(meters)
 }
+
+internal fun formatMeters(meters: Long) = if (meters < 1000) "$meters м"
+    else String.format(Locale.forLanguageTag("ru"), "%.1f км", meters / 1000.0)
 
 // Display labels may be plural; queries must be complete category aliases.
 private data class Shortcut(val category: String, val label: String, val query: String = label)
@@ -125,6 +127,7 @@ internal fun SearchCategories(picker: MapSelection, compact: Boolean, submit: (S
 @Composable
 internal fun SearchHistory(
     picker: MapSelection, surface: Color, accent: Color, submit: (String) -> Unit,
+    choose: ((RouteStop) -> Unit)? = null,
 ) {
     val revision by UserData.historyRevision.collectAsState()
     val enabled by UserData.historyEnabled.collectAsState()
@@ -189,7 +192,7 @@ internal fun SearchHistory(
                             contentAlignment = Alignment.Center) { CardIcon(Glyph.Clock, ink.copy(alpha = 0.7f)) }
                     }) { RemoveEntry(entry.id, query) }
                 } else {
-                    SearchPlaceRow(picker, checkNotNull(entry.featureId), null, accent, entry.id)
+                    SearchPlaceRow(picker, checkNotNull(entry.featureId), null, accent, entry.id, choose = choose)
                 }
             }
         }
@@ -206,6 +209,7 @@ private fun RemoveEntry(id: Long, title: String) {
 
 internal fun LazyListScope.resultSections(
     rows: List<SearchResult>, picker: MapSelection, accent: Color, complete: ((String) -> Unit)? = null,
+    choose: ((RouteStop) -> Unit)? = null,
 ) {
     val groups = rows.groupBy {
         when {
@@ -221,7 +225,7 @@ internal fun LazyListScope.resultSections(
                 color = LocalContentColor.current.copy(alpha = 0.7f))
         }
         items(group, key = { it.featureId }) { result ->
-            SearchPlaceRow(picker, result.featureId, result, accent, complete = complete)
+            SearchPlaceRow(picker, result.featureId, result, accent, complete = complete, choose = choose)
         }
     }
 }
@@ -231,6 +235,7 @@ private fun SearchPlaceRow(
     picker: MapSelection, id: Long, result: SearchResult?, accent: Color,
     historyId: Long? = null,
     complete: ((String) -> Unit)? = null,
+    choose: ((RouteStop) -> Unit)? = null,
 ) {
     val bookmarks by UserData.bookmarks.collectAsState()
     // Load address and card details only for visible rows, including after a map update.
@@ -274,7 +279,8 @@ private fun SearchPlaceRow(
             ?: place?.card?.buildingAddress?.let { "Адрес: $it" } ?: place?.card?.city)
             .joinToString("  ·  ").ifBlank { null }
     SearchRow(title, subtitle, titleLines = if (address == null) 1 else 3, onClick = if (!available) null else ({
-        picker.openPlace(place, row)
+        if (choose == null) picker.openPlace(place, row)
+        else if (target != null) choose(RouteStop(title, target))
     }), icon = {
         if (category != null) PlaceIcon(picker, category, Modifier.size(38.dp))
     }) {

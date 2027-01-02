@@ -94,8 +94,9 @@ class MainActivity : ComponentActivity() {
             var searching by rememberSaveable { mutableStateOf(false) }
             val accessibility = LocalAccessibilityManager.current
             val picker = selection
-            LaunchedEffect(searching, picker?.selected, location) {
-                location?.setBrowsing(searching || picker?.selected != null)
+            val planning = picker?.planning == true
+            LaunchedEffect(searching, picker?.selected, planning, location) {
+                location?.setBrowsing(searching || picker?.selected != null || planning)
             }
             // OSMF allows startup attribution to fade after five seconds or
             // on map interaction. Keep the licence available in Settings.
@@ -115,7 +116,7 @@ class MainActivity : ComponentActivity() {
             }
             Box(Modifier.fillMaxSize()) {
                 AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
-                picker?.let {
+                picker?.takeUnless { planning }?.let {
                     SelectionOverlay(it, searching) {
                         it.clear()
                         searching = false
@@ -125,7 +126,7 @@ class MainActivity : ComponentActivity() {
                 // rotation. Wait for the map before caching category icons.
                 if (searching && picker != null && mapLoaded) {
                     SearchFlow(picker) { searching = false }
-                } else if (picker?.selected == null) {
+                } else if (!planning && picker?.selected == null) {
                     MapControls(picker, theme == "dark", showCredit, location, onLocate = {
                         if (hasLocationPermission()) location?.locate()
                         else requestLocation.launch(arrayOf(ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION))
@@ -133,6 +134,9 @@ class MainActivity : ComponentActivity() {
                         picker?.clear()
                         searching = true
                     }
+                }
+                if (picker != null && planning) {
+                    RoutePlanner(picker)
                 }
                 message?.let {
                     BasicText(

@@ -124,6 +124,11 @@ internal fun ObjectCard(
                     if (sticky) CardHeader(picker, item, schedule, accent, backLabel, close)
                     Column(Modifier.verticalScroll(scroll).padding(bottom = 12.dp)) {
                         if (!sticky) CardHeader(picker, item, schedule, accent, backLabel, close)
+                        if (picker.region.routing != null) {
+                            Action("Маршрут", Glyph.Route, accent, Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                                picker.planning = true
+                            }
+                        }
                         CardContent(item, schedule, accent, expand)
                     }
                 }

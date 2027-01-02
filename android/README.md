@@ -28,7 +28,7 @@ Pass `--serial emulator-5554` or set `ANDROID_SERIAL` to select a device. The sc
 
 To update the map, run the same script with the new directory. New regions include the road graph in the same install as the map and search catalog. The script verifies all transferred files against the manifest before switching the active region and restarting the app. Keep the device connected until the app confirms that MapLibre loaded the map. The previous region is retained until then, so allow space for both copies during an update. The camera is saved by region ID. Clearing app data or uninstalling the app removes the region.
 
-The app opens `rowan-region` on an IO worker and closes its read-only catalog when the activity is destroyed. MapLibre reads the PMTiles files directly. For regions with a routing graph, [Valhalla Mobile](https://github.com/Rallista/valhalla-mobile/tree/0.6.6) opens the local `routing.tar` on the first route request. The region owns the engine and closes it with the catalog. The routing adapter is exercised by instrumentation tests; route controls are not yet exposed in the app.
+The app opens `rowan-region` on an IO worker and closes its read-only catalog when the activity is destroyed. MapLibre reads the PMTiles files directly. For regions with a routing graph, [Valhalla Mobile](https://github.com/Rallista/valhalla-mobile/tree/0.6.6) opens the local `routing.tar` on the first route request. The region owns the engine and closes it with the catalog.
 
 To run the binding tests against the installed region on one device:
 
@@ -41,6 +41,8 @@ adb shell am instrument -w -e featureId 911878 -e category castle app.rowanmaps.
 The sample ID is the Peter and Paul Fortress in the Saint Petersburg catalog. For another region, supply a packed `featureId` and optionally its expected primary `category` or `name`. Without a feature ID the lookup test is skipped.
 
 ## Map controls
+
+Open the route planner from the bottom bar or a place card. Tap the endpoints to edit them, use + to add a stop, drag the handles to reorder stops or remove a stop with ×. Choose a search result or tap a point on the map. The planner supports up to 20 stops. Choose a travel mode, then tap a time, route line or card to select a path. “Начать” keeps the selected route on screen with a compact summary. Times are offline estimates. Live progress, turn instructions and rerouting are not yet available.
 
 Use the + and − buttons or double-tap and drag to zoom with one hand. Tap the compass after rotating the map to face north. The bookmark list and map layers are previews in this build.
 

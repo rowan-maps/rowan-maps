@@ -108,6 +108,9 @@ internal fun MapControls(
                     )
                 }
                 Spacer(Modifier.size(1.dp, 24.dp).background(ink.copy(alpha = 0.12f)))
+                if (picker?.region?.routing != null) {
+                    Control("Маршрут", Glyph.Route, ink) { picker.planning = true }
+                }
                 Control("Закладки", Glyph.Bookmark, ink) { preview("Закладки") }
                 Control("Настройки", Glyph.Settings, ink) { settings = true }
             }

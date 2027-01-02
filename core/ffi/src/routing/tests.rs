@@ -25,6 +25,19 @@ fn response() -> serde_json::Value {
 }
 
 #[test]
+fn choices_skip_duplicates_and_forbidden_alternatives() {
+    let mut data = response();
+    let mut forbidden = response();
+    forbidden["trip"]["summary"]["has_ferry"] = json!(true);
+    let mut other = response();
+    other["trip"]["legs"][0]["shape"] = json!("??o}@o}@n}@?");
+    data["alternates"] = json!([response(), forbidden, other]);
+    let choices = route_choices(&request(), data.to_string()).unwrap();
+    assert_eq!(choices.len(), 2);
+    assert_eq!(choices[1].legs[0].shape.len(), 3);
+}
+
+#[test]
 fn preferences_are_not_hard_exclusions() {
     let mut input = request();
     let json: serde_json::Value = serde_json::from_str(&route_request(&input).unwrap()).unwrap();
