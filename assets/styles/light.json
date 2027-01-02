@@ -185,6 +185,18 @@
       "minzoom": 0
     },
     {
+      "id": "ferries",
+      "type": "line",
+      "source": "basemap",
+      "source-layer": "ferries",
+      "minzoom": 10,
+      "paint": {
+        "line-color": "#377cae",
+        "line-width": 1.5,
+        "line-dasharray": [4, 3]
+      }
+    },
+    {
       "id": "pier_polygons",
       "type": "fill",
       "source": "basemap",

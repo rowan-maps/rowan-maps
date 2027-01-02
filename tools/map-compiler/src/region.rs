@@ -38,7 +38,6 @@ pub fn build(
     let features = staged.join(FEATURES);
     sqlite::write(&files.input, &features, region)?;
     places::write(&features, &staged.join(PLACES), max_zoom)?;
-    validate_files(&staged)?;
     routing::build(
         &files.input,
         valhalla,
@@ -46,7 +45,7 @@ pub fn build(
         &staged.join(ROUTING),
     )?;
     let manifest = manifest(&staged)?;
-    routing::validate(&staged.join(ROUTING), manifest.bounds)?;
+    validate_files(&staged, &manifest)?;
     fs::write(staged.join(MANIFEST), serde_json::to_vec_pretty(&manifest)?)?;
     for name in ARTIFACTS.into_iter().chain([MANIFEST]) {
         File::options()
@@ -85,8 +84,18 @@ fn publish(staged: &Path, output: &Path) -> Result<()> {
     )
 }
 
-fn validate_files(dir: &Path) -> Result<()> {
-    validate::region(&dir.join(BASEMAP), &dir.join(PLACES), &dir.join(FEATURES))
+fn validate_files(dir: &Path, manifest: &Manifest) -> Result<()> {
+    let ways = if manifest.files.contains_key(ROUTING) {
+        routing::validate(&dir.join(ROUTING), manifest.bounds)?
+    } else {
+        routing::Ways::new()
+    };
+    validate::region(
+        &dir.join(BASEMAP),
+        &dir.join(PLACES),
+        &dir.join(FEATURES),
+        ways,
+    )
 }
 
 fn fingerprint(path: &Path) -> Result<Artifact> {
@@ -136,9 +145,5 @@ pub fn check(dir: &Path) -> Result<()> {
             "size or SHA-256 mismatch for {name}"
         );
     }
-    if region.manifest().files.contains_key(ROUTING) {
-        routing::validate(&dir.join(ROUTING), region.manifest().bounds)?;
-    }
-    drop(region);
-    validate_files(dir)
+    validate_files(dir, region.manifest())
 }

@@ -198,7 +198,7 @@ fn main() -> Result<()> {
             places: Some(places),
             features: Some(features),
             ..
-        } => validate::region(basemap, places, features),
+        } => validate::region(basemap, places, features, routing::Ways::new()),
         Command::Validate { .. } => anyhow::bail!("provide --region or all three file paths"),
         Command::Places { files, zoom } => files.write("result.pmtiles", |temp| {
             places::write(&files.input, temp, zoom.max_zoom)

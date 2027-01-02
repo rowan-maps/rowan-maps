@@ -43,6 +43,12 @@ local way = way_function
 function way_function()
     way()
     if OsmType() ~= "way" then return end
+    -- Unclassified by the mapper, but still a road in Valhalla.
+    if Find("highway") == "road" and Find("area") ~= "yes" then
+        Layer("streets", false)
+        MinZoom(13)
+        Attribute("kind", "road")
+    end
     local power = Find("power")
     if Find("barrier") == "fence" or power == "line" or power == "minor_line" then
         Layer("infrastructure", false)

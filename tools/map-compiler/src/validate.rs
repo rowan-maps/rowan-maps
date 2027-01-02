@@ -1,4 +1,7 @@
-use crate::{basemap, places};
+use crate::{
+    basemap, places,
+    routing::{RouteLine, Ways},
+};
 use anyhow::{Context, Result, bail, ensure};
 use fast_mvt::{MvtFeatureRef, MvtGeometry, MvtReaderRef, MvtValueRef};
 use pmtiles::{PmTilesReader, TileCoord};
@@ -8,7 +11,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde_json::Value;
 use std::{fs::File, path::Path};
 
-pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
+pub fn region(basemap: &Path, places: &Path, features: &Path, mut ways: Ways) -> Result<()> {
     let mut db = Connection::open_with_flags(features, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .with_context(|| format!("opening {}", features.display()))?;
     let tx = db.transaction()?;
@@ -37,8 +40,12 @@ pub fn region(basemap: &Path, places: &Path, features: &Path) -> Result<()> {
     let (points, bounds) = places::read_points(&tx)?;
     let place_tiles = check_places(places, &points, bounds, &region, &build)
         .with_context(|| format!("checking {}", places.display()))?;
-    let base_tiles =
-        check_basemap(basemap, &ids).with_context(|| format!("checking {}", basemap.display()))?;
+    let total = ways.len();
+    let base_tiles = check_basemap(basemap, &ids, &mut ways)
+        .with_context(|| format!("checking {}", basemap.display()))?;
+    if total > 0 {
+        check_coverage(&tx, ways, total)?;
+    }
     println!(
         "Validated {region}: {} features, {} places, {base_tiles} basemap tiles, {place_tiles} place tiles",
         ids.len(),
@@ -169,16 +176,89 @@ fn scan(
     Ok(tiles)
 }
 
-fn check_basemap(path: &Path, ids: &[i64]) -> Result<u64> {
+fn check_coverage(db: &Connection, ways: Ways, total: usize) -> Result<()> {
+    let mut decoder = TagDecoder::new(db)?;
+    let mut query = db.prepare(
+        "SELECT t.codec,t.tags FROM features f JOIN tag_sets t ON t.id=f.tag_set_id WHERE f.id=?",
+    )?;
+    let mut missing = Vec::new();
+    let mut indoor = 0;
+    let mut collapsed = 0;
+    for (osm_id, line) in ways {
+        let id = FeatureId::from_osm(OsmId {
+            osm_type: OsmType::Way,
+            osm_id,
+        })
+        .context("invalid routing way ID")?;
+        let mut rows = query.query([id.raw()])?;
+        let row = rows
+            .next()?
+            .with_context(|| format!("routing way/{osm_id} missing from catalog"))?;
+        let tags = decoder.decode(row.get(0)?, row.get_ref(1)?.as_blob()?)?;
+        match tags.get("highway").map(String::as_str) {
+            Some("corridor" | "elevator" | "ladder") if line != RouteLine::Ferry => indoor += 1,
+            Some("footway") if matches!(line, RouteLine::Collapsed(..)) => collapsed += 1,
+            _ => missing.push(osm_id),
+        }
+    }
+    missing.sort_unstable();
+    ensure!(
+        missing.is_empty(),
+        "{} routing ways missing from basemap: {}",
+        missing.len(),
+        missing
+            .iter()
+            .take(12)
+            .map(|id| format!("way/{id}"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
+    println!(
+        "Validated {total} routing ways: {} mapped, {indoor} corridors/lifts/ladders, {collapsed} collapsed footways",
+        total - indoor - collapsed
+    );
+    Ok(())
+}
+
+fn covers(line: RouteLine, layer: &str, class: Option<&str>) -> bool {
+    if line == RouteLine::Ferry {
+        return layer == "ferries" && class == Some("ferry");
+    }
+    // Shortbread also puts railways and aerodrome surfaces in streets.
+    layer == "streets"
+        && !matches!(
+            class,
+            None | Some(
+                "rail"
+                    | "tram"
+                    | "subway"
+                    | "light_rail"
+                    | "narrow_gauge"
+                    | "funicular"
+                    | "monorail"
+                    | "railway"
+                    | "runway"
+                    | "taxiway"
+            )
+        )
+}
+
+fn check_basemap(path: &Path, ids: &[i64], ways: &mut Ways) -> Result<u64> {
     let (archive, metadata) = open_archive(path)?;
     basemap::validate_metadata(&metadata, false)?;
-    scan(&archive, &metadata, |_, layer, feature| {
-        feature.geometry()?;
+    let max = archive.get_header().max_zoom;
+    scan(&archive, &metadata, |coord, layer, feature| {
+        let geometry = feature.geometry()?;
         let mut kind = None;
+        let mut class = None;
         for property in feature.properties() {
             let (key, value) = property?;
             if key == "osm_type" {
                 kind = Some(value);
+            } else if key == "kind"
+                && let MvtValueRef::String(value) = value
+            {
+                class = Some(value);
             }
         }
         if layer == "ocean" {
@@ -199,6 +279,18 @@ fn check_basemap(path: &Path, ids: &[i64]) -> Result<u64> {
             ids.binary_search(&id.raw()).is_ok(),
             "unknown {kind}/{osm_id}"
         );
+        if coord.z() == max
+            && osm_type == OsmType::Way
+            && matches!(
+                geometry,
+                MvtGeometry::LineString(_) | MvtGeometry::MultiLineString(_)
+            )
+            && ways
+                .get(&osm_id)
+                .is_some_and(|line| covers(*line, layer, class))
+        {
+            ways.remove(&osm_id);
+        }
         Ok(())
     })
 }
@@ -286,4 +378,47 @@ fn check_places(
         "incorrect places bounds"
     );
     Ok(tiles)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ferry_and_street_layers_are_not_interchangeable() {
+        assert!(covers(RouteLine::Ferry, "ferries", Some("ferry")));
+        assert!(!covers(RouteLine::Ferry, "streets", Some("primary")));
+        assert!(!covers(RouteLine::Street, "ferries", Some("ferry")));
+        assert!(!covers(RouteLine::Street, "streets", Some("rail")));
+        assert!(!covers(RouteLine::Street, "street_labels", Some("road")));
+    }
+
+    #[test]
+    fn only_collapsed_footways_and_indoor_links_can_be_missing() -> Result<()> {
+        let db = Connection::open_in_memory()?;
+        db.execute_batch(
+            r#"
+            CREATE TABLE metadata(key TEXT, value BLOB);
+            CREATE TABLE features(id INTEGER PRIMARY KEY, tag_set_id INTEGER);
+            CREATE TABLE tag_sets(id INTEGER PRIMARY KEY, codec INTEGER, tags BLOB);
+            INSERT INTO features VALUES (5,1),(9,2),(13,3);
+            INSERT INTO tag_sets VALUES
+                (1,0,CAST('{"highway":"footway"}' AS BLOB)),
+                (2,0,CAST('{"highway":"corridor"}' AS BLOB)),
+                (3,0,CAST('{"highway":"road"}' AS BLOB));
+        "#,
+        )?;
+        let tiny = RouteLine::Collapsed(1, 2);
+        check_coverage(&db, Ways::from([(1, tiny), (2, RouteLine::Street)]), 2)?;
+        for (way, line) in [
+            (1, RouteLine::Street),
+            (2, RouteLine::Ferry),
+            (3, tiny),
+            (4, tiny),
+        ] {
+            let error = check_coverage(&db, Ways::from([(way, line)]), 1).unwrap_err();
+            assert!(error.to_string().contains(&format!("way/{way}")), "{error}");
+        }
+        Ok(())
+    }
 }

@@ -73,14 +73,15 @@ fn build_with_way(dir: &Path, way: u64) -> Result<std::process::Output> {
     use pmtiles::{PmTilesWriter, TileCoord, TileType};
     use std::os::unix::fs::PermissionsExt;
     let base = dir.join("other.pmtiles");
-    let mut feature =
-        MvtLayerBuilder::new("buildings")?.feature(&MvtGeometry::Point((0, 0).into()))?;
+    let line = MvtGeometry::LineString(vec![(0, 0), (100, 100)].into());
+    let mut feature = MvtLayerBuilder::new("streets")?.feature(&line)?;
+    feature.tag("kind", "primary")?;
     feature.id(Some(way));
     feature.tag("osm_type", "way")?;
     let mut archive = PmTilesWriter::new(TileType::Mvt)
         .min_zoom(14)
         .max_zoom(14)
-        .metadata(r#"{"vector_layers":[{"id":"buildings","fields":{"osm_type":"String"}}]}"#)
+        .metadata(r#"{"vector_layers":[{"id":"streets","fields":{"osm_type":"String","kind":"String"}}]}"#)
         .create(fs::File::create(&base)?)?;
     archive.add_tile(TileCoord::new(14, 8192, 8192)?, &feature.end().encode())?;
     archive.finalize()?;
@@ -121,6 +122,18 @@ cp "$FIXTURES/level2.gph" tiles/2/000/863/401.gph
 
 #[test]
 #[cfg(unix)]
+fn missing_routing_way_prevents_publication() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert_eq!(result.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("way/10000000001"), "{stderr}");
+    assert!(!dir.path().join("region").exists());
+    Ok(())
+}
+
+#[test]
+#[cfg(unix)]
 fn inconsistent_basemap_fails_after_generation_without_publishing() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let output = dir.path().join("region");
@@ -138,7 +151,7 @@ fn inconsistent_basemap_fails_after_generation_without_publishing() -> Result<()
 fn mobile_bindings_preserve_ids_tags_and_optional_places() -> Result<()> {
     use rowan_ffi::{ElementType, Geometry, NativeRegion, RegionError};
     let dir = tempfile::tempdir()?;
-    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    let result = build_with_way(dir.path(), 10_000_000_001)?;
     assert!(
         result.status.success(),
         "{}",
@@ -170,7 +183,7 @@ fn reader_opens_compiler_output_and_rejects_mixed_builds() -> Result<()> {
     use rowan_features::{Category, FeatureId, GeometryType};
     use rowan_region::Region;
     let dir = tempfile::tempdir()?;
-    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    let result = build_with_way(dir.path(), 10_000_000_001)?;
     assert!(
         result.status.success(),
         "{}",
@@ -226,7 +239,7 @@ fn legacy_region_gets_the_same_search_without_rewriting_the_catalog() -> Result<
     use sha2::{Digest, Sha256};
 
     let dir = tempfile::tempdir()?;
-    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    let result = build_with_way(dir.path(), 10_000_000_001)?;
     assert!(
         result.status.success(),
         "{}",
@@ -265,7 +278,7 @@ fn legacy_region_gets_the_same_search_without_rewriting_the_catalog() -> Result<
 #[cfg(unix)]
 fn region_must_be_self_contained() -> Result<()> {
     let dir = tempfile::tempdir()?;
-    let result = build_with_way(dir.path(), 10_000_000_003)?;
+    let result = build_with_way(dir.path(), 10_000_000_001)?;
     assert!(
         result.status.success(),
         "{}",
